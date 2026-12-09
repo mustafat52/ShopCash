@@ -1,0 +1,720 @@
+-- =====================================================================
+-- Shop Cash: complete Supabase backend. Run this whole file once in
+-- Supabase > SQL Editor > New query > Run.
+--
+-- Design
+--   * One ledger (movements). Balances are calculated, never typed.
+--   * Every write goes through a function below. Tables are read only for
+--     logged in owners; nobody can write to a table directly.
+--   * The accountant has no table access at all. He can only call
+--     add_sale, close_day and accountant_view (till totals + today's sales).
+--   * Rules (no negative balances, closed days locked, oldest-first
+--     allocation, role checks) are enforced here, not in the browser.
+-- =====================================================================
+
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+do $$ begin create type public.user_role as enum ('owner', 'accountant'); exception when duplicate_object then null; end $$;
+
+-- ------------------------------------------------------------ tables
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  name text not null,
+  role public.user_role not null default 'accountant'
+);
+create table if not exists public.settings (key text primary key, value text not null);
+insert into public.settings(key, value) values ('timezone', 'Asia/Dubai'), ('statement_opening', '0') on conflict do nothing;
+
+create table if not exists public.invoices (
+  id bigint generated always as identity primary key,
+  no text not null unique,
+  date date not null,
+  customer text not null,
+  type text not null check (type in ('Cash','POS','Credit')),
+  amount numeric(14,2) not null check (amount > 0),
+  terms int not null default 0 check (terms >= 0),
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.bills (
+  id bigint generated always as identity primary key,
+  no text not null unique,
+  date date not null,
+  supplier text not null,
+  amount numeric(14,2) not null check (amount > 0),
+  terms int not null default 0 check (terms >= 0),
+  pdc_date date,
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now()
+);
+
+-- Every movement of money. Internal accounts: till, ownerA, ownerB, bank.
+create table if not exists public.movements (
+  id bigint generated always as identity primary key,
+  date date not null,
+  from_acct text not null,
+  to_acct text not null,
+  amount numeric(14,2) not null check (amount > 0),
+  kind text not null,
+  note text not null default '',
+  category text,
+  by_name text,
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now(),
+  check (from_acct <> to_acct),
+  check (from_acct in ('till','ownerA','ownerB','bank','customer','supplier','expense','personal','equity','adjust','loan','other')),
+  check (to_acct   in ('till','ownerA','ownerB','bank','customer','supplier','expense','personal','equity','adjust','loan','other'))
+);
+create index if not exists movements_date_idx on public.movements(date);
+create index if not exists movements_from_idx on public.movements(from_acct);
+create index if not exists movements_to_idx on public.movements(to_acct);
+
+-- One payment can settle several invoices or bills.
+create table if not exists public.allocations (
+  id bigint generated always as identity primary key,
+  movement_id bigint not null references public.movements(id) on delete cascade,
+  invoice_id bigint references public.invoices(id),
+  bill_id bigint references public.bills(id),
+  amount numeric(14,2) not null check (amount > 0),
+  check ((invoice_id is null) <> (bill_id is null))
+);
+create index if not exists alloc_inv_idx on public.allocations(invoice_id);
+create index if not exists alloc_bill_idx on public.allocations(bill_id);
+
+create table if not exists public.statement_lines (
+  id bigint generated always as identity primary key,
+  date date not null,
+  descr text not null default '',
+  money_in numeric(14,2) not null default 0,
+  money_out numeric(14,2) not null default 0,
+  movement_id bigint unique references public.movements(id)
+);
+create table if not exists public.closed_days (
+  date date primary key,
+  expected numeric(14,2) not null,
+  counted numeric(14,2) not null,
+  diff numeric(14,2) not null,
+  reason text not null default '',
+  closed_by text
+);
+create table if not exists public.loans (
+  id bigint generated always as identity primary key,
+  lender text not null,
+  principal numeric(14,2) not null,
+  installment numeric(14,2) not null,
+  term int not null,
+  first_due date not null
+);
+create table if not exists public.loan_payments (
+  loan_id bigint not null references public.loans(id) on delete cascade,
+  n int not null,
+  date date not null,
+  movement_id bigint references public.movements(id),
+  primary key (loan_id, n)
+);
+
+-- ------------------------------------------------ v2: extra fields and tables (safe to re-run)
+drop function if exists public.add_sale(date,text,text,text,numeric,int,numeric,text);
+drop function if exists public.receive_payment(date,text,numeric,text);
+drop function if exists public.add_bill(date,text,text,numeric,int,date);
+drop function if exists public.pay_bills(date,text,numeric,text);
+drop function if exists public.add_loan(text,numeric,numeric,int,date,int);
+drop function if exists private.add_movement(date,text,text,numeric,text,text,text);
+
+alter table public.invoices add column if not exists remarks text not null default '';
+alter table public.invoices add column if not exists discount numeric(14,2) not null default 0 check (discount >= 0);
+alter table public.invoices add column if not exists discount_date date;
+alter table public.bills add column if not exists supplier_inv text not null default '';
+alter table public.bills add column if not exists remarks text not null default '';
+alter table public.bills add column if not exists discount numeric(14,2) not null default 0 check (discount >= 0);
+alter table public.bills add column if not exists discount_date date;
+alter table public.movements add column if not exists partner text check (partner in ('ownerA','ownerB'));
+alter table public.movements add column if not exists method text;
+alter table public.movements add column if not exists ref_loan bigint;
+alter table public.loans add column if not exists kind text not null default 'installment' check (kind in ('installment','lump'));
+alter table public.loans add column if not exists date_received date;
+alter table public.loans add column if not exists contingent numeric(14,2) not null default 0;
+alter table public.loans add column if not exists lump_due date;
+alter table public.loans add column if not exists repaid_before numeric(14,2) not null default 0;
+
+-- Amounts partners still owe the business (opening balance of draws not yet repaid)
+create table if not exists public.partners (acct text primary key check (acct in ('ownerA','ownerB')), opening_due numeric(14,2) not null default 0);
+insert into public.partners(acct) values ('ownerA'), ('ownerB') on conflict do nothing;
+-- Actual monthly sales and gross profit (for the profit forecast)
+create table if not exists public.actuals (month date primary key, sales numeric(14,2) not null, gross_profit numeric(14,2) not null);
+insert into public.settings(key, value) values
+  ('plan_start', to_char(date_trunc('year', now()), 'YYYY-MM-DD')), ('plan_start_loss', '0'), ('plan_installment', '0'), ('plan_term', '0'),
+  ('plan_base_sales', '0'), ('plan_base_gp', '0'), ('plan_growth', '0.15'), ('plan_p1', '0'), ('plan_p2', '0'), ('plan_fixed', '0'),
+  ('plan_g_cons', '0.12'), ('plan_g_target', '0.25'),
+  ('liab_short', '0'), ('liab_long', '0'),
+  ('fp_personal_note', ''), ('fp_personal_amount', '0'), ('fp_unrec_note', ''), ('fp_unrec_amount', '0')
+on conflict do nothing;
+
+-- ------------------------------------------------- private helpers
+create or replace function private.shop_today() returns date language sql stable as $$
+  select (now() at time zone coalesce((select value from public.settings where key = 'timezone'), 'UTC'))::date
+$$;
+
+create or replace function private.my_role() returns text language sql stable as $$
+  select role::text from public.profiles where id = auth.uid()
+$$;
+create or replace function private.require_owner() returns void language plpgsql as $$
+begin
+  if coalesce(private.my_role(), '') <> 'owner' then raise exception 'Only an owner can do this.'; end if;
+end $$;
+create or replace function private.require_user() returns void language plpgsql as $$
+begin
+  if private.my_role() is null then raise exception 'Not signed in.'; end if;
+end $$;
+
+create or replace function private.acct_balance(p_acct text, p_upto date default null) returns numeric language sql stable as $$
+  select round(coalesce(sum(case when to_acct = p_acct then amount else 0 end), 0)
+             - coalesce(sum(case when from_acct = p_acct then amount else 0 end), 0), 2)
+  from public.movements where p_upto is null or date <= p_upto
+$$;
+
+-- The one place a movement is created. Applies every guard.
+create or replace view private.invoice_bal as
+  select i.id, i.no, i.customer, i.date, (i.date + i.terms) as due, i.amount,
+         coalesce(a.paid, 0) as paid, i.amount - coalesce(a.paid, 0) - i.discount as balance, i.discount
+  from public.invoices i
+  left join (select invoice_id, sum(amount) as paid from public.allocations where invoice_id is not null group by invoice_id) a on a.invoice_id = i.id;
+
+create or replace view private.bill_bal as
+  select b.id, b.no, b.supplier, b.date, coalesce(b.pdc_date, b.date + b.terms) as due, b.amount,
+         coalesce(a.paid, 0) as paid, b.amount - coalesce(a.paid, 0) - b.discount as balance, b.discount
+  from public.bills b
+  left join (select bill_id, sum(amount) as paid from public.allocations where bill_id is not null group by bill_id) a on a.bill_id = b.id;
+
+-- The one place a movement is created. Applies every guard.
+create or replace function private.add_movement(
+  p_date date, p_from text, p_to text, p_amount numeric, p_kind text, p_note text, p_category text default null,
+  p_method text default null, p_partner text default null, p_ref_loan bigint default null
+) returns bigint language plpgsql as $$
+declare v_amount numeric := round(p_amount, 2); v_id bigint; v_have numeric; v_by text;
+begin
+  perform pg_advisory_xact_lock(727001);           -- one money entry at a time, so balances cannot race
+  if v_amount is null or v_amount <= 0 then raise exception 'Enter an amount above zero.'; end if;
+  if p_date is null then raise exception 'Pick a date.'; end if;
+  if p_date > private.shop_today() then raise exception 'The date cannot be in the future.'; end if;
+  if (p_from = 'till' or p_to = 'till') and exists (select 1 from public.closed_days where date = p_date) then
+    raise exception 'That day is closed. An owner must reopen it first.';
+  end if;
+  if p_from in ('till','ownerA','ownerB','bank') and p_kind <> 'adjust' then   -- a count difference is a correction, never blocked
+    v_have := private.acct_balance(p_from);
+    if v_amount > v_have + 0.005 then
+      raise exception '% only holds %. This would take it below zero.',
+        case p_from when 'till' then 'Shop till' when 'ownerA' then 'Yusuf' when 'ownerB' then 'Hunaid' else 'Bank' end,
+        to_char(v_have, 'FM999,999,990.00');
+    end if;
+  end if;
+  select name into v_by from public.profiles where id = auth.uid();
+  insert into public.movements(date, from_acct, to_acct, amount, kind, note, category, method, partner, ref_loan, by_name, created_by)
+  values (p_date, p_from, p_to, v_amount, p_kind, coalesce(p_note, ''), p_category, p_method, p_partner, p_ref_loan, v_by, auth.uid())
+  returning id into v_id;
+  return v_id;
+end $$;
+
+-- ----------------------------------------------------- public API
+create or replace function public.is_owner() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'owner')
+$$;
+
+-- One entry: the sale, and the money received if any. Owners and the accountant (today only).
+create or replace function public.add_expense(p_date date, p_from text, p_amount numeric, p_category text, p_note text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_owner();
+  if p_from not in ('till','bank','ownerA','ownerB') then raise exception 'Choose where the money came from.'; end if;
+  if p_category not in ('Direct','Indirect','Miscellaneous','Daily') then raise exception 'Choose a category.'; end if;
+  return private.add_movement(p_date, p_from, 'expense', p_amount, 'expense', coalesce(nullif(p_note, ''), p_category), p_category);
+end $$;
+
+-- kind: take | deposit | return | spend | keep | withdraw
+-- Count the till, book any difference (reason required), lock the day.
+create or replace function public.close_day(p_date date, p_counted numeric, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_exp numeric; v_cnt numeric := round(p_counted, 2); v_diff numeric; v_name text;
+begin
+  perform private.require_user();
+  if private.my_role() = 'accountant' and p_date <> private.shop_today() then raise exception 'You can close today only.'; end if;
+  if p_date > private.shop_today() then raise exception 'You cannot close a future day.'; end if;
+  if v_cnt is null then raise exception 'Enter the cash counted.'; end if;
+  if exists (select 1 from public.closed_days where date = p_date) then raise exception 'This day is already closed.'; end if;
+  v_exp := private.acct_balance('till', p_date);
+  v_diff := round(v_cnt - v_exp, 2);
+  if abs(v_diff) > 0.005 then
+    if coalesce(trim(p_reason), '') = '' then raise exception 'The count differs from the system. Enter a reason.'; end if;
+    if v_diff < 0 then perform private.add_movement(p_date, 'till', 'adjust', -v_diff, 'adjust', 'Count short: ' || p_reason);
+    else perform private.add_movement(p_date, 'adjust', 'till', v_diff, 'adjust', 'Count over: ' || p_reason); end if;
+  end if;
+  select name into v_name from public.profiles where id = auth.uid();
+  insert into public.closed_days(date, expected, counted, diff, reason, closed_by) values (p_date, v_exp, v_cnt, v_diff, coalesce(p_reason, ''), v_name);
+  return jsonb_build_object('diff', v_diff);
+end $$;
+
+create or replace function public.reopen_day(p_date date) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin perform private.require_owner(); delete from public.closed_days where date = p_date; end $$;
+
+-- p_lines: [{"date":"2026-12-01","desc":"...","in":0,"out":12}, ...]
+create or replace function public.import_statement(p_lines jsonb) returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare x jsonb; n int := 0;
+begin
+  perform private.require_owner();
+  for x in select * from jsonb_array_elements(p_lines) loop
+    if coalesce((x->>'in')::numeric, 0) = 0 and coalesce((x->>'out')::numeric, 0) = 0 then continue; end if;
+    insert into public.statement_lines(date, descr, money_in, money_out)
+    values ((x->>'date')::date, coalesce(x->>'desc', ''), coalesce((x->>'in')::numeric, 0), coalesce((x->>'out')::numeric, 0));
+    n := n + 1;
+  end loop;
+  if n = 0 then raise exception 'No valid lines found. Use: date, description, money in, money out.'; end if;
+  return n;
+end $$;
+
+create or replace function public.auto_match() returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare l record; v_mid bigint; n int := 0;
+begin
+  perform private.require_owner();
+  for l in select * from public.statement_lines where movement_id is null order by date, id loop
+    v_mid := null;
+    select m.id into v_mid from public.movements m
+     where m.kind <> 'opening'
+       and not exists (select 1 from public.statement_lines s where s.movement_id = m.id)
+       and ((l.money_in > 0 and m.to_acct = 'bank' and abs(m.amount - l.money_in) < 0.005)
+         or (l.money_out > 0 and m.from_acct = 'bank' and abs(m.amount - l.money_out) < 0.005))
+       and abs(m.date - l.date) <= 3
+     order by abs(m.date - l.date), m.id limit 1;
+    if v_mid is not null then update public.statement_lines set movement_id = v_mid where id = l.id; n := n + 1; end if;
+  end loop;
+  return n;
+end $$;
+
+-- p_kind: charge | receipt | other
+create or replace function public.record_from_line(p_line_id bigint, p_kind text) returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare l public.statement_lines; v_mid bigint;
+begin
+  perform private.require_owner();
+  select * into l from public.statement_lines where id = p_line_id;
+  if not found then raise exception 'Statement line not found.'; end if;
+  if l.movement_id is not null then raise exception 'This line is already matched.'; end if;
+  if p_kind = 'charge' then v_mid := private.add_movement(l.date, 'bank', 'expense', l.money_out, 'expense', l.descr, 'Indirect');
+  elsif p_kind = 'receipt' then v_mid := private.add_movement(l.date, 'customer', 'bank', l.money_in, 'receipt', l.descr);
+  else v_mid := private.add_movement(l.date, 'equity', 'bank', l.money_in, 'other', l.descr); end if;
+  update public.statement_lines set movement_id = v_mid where id = p_line_id;
+  return v_mid;
+end $$;
+
+-- What the accountant (and the phone-free owner view) needs: till totals and today's sales. Nothing else.
+create or replace function public.accountant_view() returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare v_t date := private.shop_today(); v_in numeric; v_out numeric;
+begin
+  perform private.require_user();
+  select coalesce(sum(amount) filter (where to_acct = 'till'), 0), coalesce(sum(amount) filter (where from_acct = 'till'), 0)
+    into v_in, v_out from public.movements where date = v_t;
+  return jsonb_build_object(
+    'date', v_t,
+    'till', jsonb_build_object('opening', private.acct_balance('till', v_t - 1), 'inn', v_in, 'out', v_out, 'closing', private.acct_balance('till', v_t)),
+    'nextInvoiceNo', (select coalesce(max(no::bigint) + 1, 1) from public.invoices where no ~ '^[0-9]{1,15}$'),
+    'customers', coalesce((select jsonb_agg(distinct customer) from public.invoices), '[]'::jsonb),
+    'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'no', no, 'date', date, 'customer', customer, 'type', type,
+                  'amount', amount, 'terms', terms, 'paid', paid) order by id desc)
+                from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, (b.paid + b.discount) as paid from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t) q), '[]'::jsonb),
+    'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'reason', reason) from public.closed_days where date = v_t)
+  );
+end $$;
+
+-- ------------------------------------------------ one-time setup (owner)
+create or replace function public.setup_opening(p_date date, p_till numeric, p_bank numeric, p_stmt_open numeric)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_by text;
+begin
+  perform private.require_owner();
+  if exists (select 1 from public.movements where kind = 'opening') then raise exception 'Opening balances were already set.'; end if;
+  select name into v_by from public.profiles where id = auth.uid();
+  if coalesce(p_till, 0) > 0 then insert into public.movements(date, from_acct, to_acct, amount, kind, note, by_name, created_by) values (p_date, 'equity', 'till', round(p_till, 2), 'opening', 'Opening cash', v_by, auth.uid()); end if;
+  if coalesce(p_bank, 0) > 0 then insert into public.movements(date, from_acct, to_acct, amount, kind, note, by_name, created_by) values (p_date, 'equity', 'bank', round(p_bank, 2), 'opening', 'Opening bank balance', v_by, auth.uid()); end if;
+  update public.settings set value = coalesce(p_stmt_open, 0)::text where key = 'statement_opening';
+end $$;
+
+-- Only what is still outstanding. [{"no","date","customer","amount","terms"}]
+create or replace function public.import_open_invoices(p jsonb) returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare x jsonb; n int := 0;
+begin
+  perform private.require_owner();
+  for x in select * from jsonb_array_elements(p) loop
+    if exists (select 1 from public.invoices where no = x->>'no') then raise exception 'Invoice % already exists.', x->>'no'; end if;
+    insert into public.invoices(no, date, customer, type, amount, terms, created_by)
+    values (x->>'no', (x->>'date')::date, x->>'customer', 'Credit', round((x->>'amount')::numeric, 2), coalesce((x->>'terms')::int, 0), auth.uid());
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+create or replace function public.import_open_bills(p jsonb) returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare x jsonb; n int := 0;
+begin
+  perform private.require_owner();
+  for x in select * from jsonb_array_elements(p) loop
+    if exists (select 1 from public.bills where no = x->>'no') then raise exception 'Bill % already exists.', x->>'no'; end if;
+    insert into public.bills(no, date, supplier, amount, terms, pdc_date, created_by)
+    values (x->>'no', (x->>'date')::date, x->>'supplier', round((x->>'amount')::numeric, 2), coalesce((x->>'terms')::int, 0), nullif(x->>'pdc', '')::date, auth.uid());
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- ---------------------------------------------- v2 public API (replaces the earlier versions)
+-- One entry: the sale, and the money received if any. Owners and the accountant (today only).
+create or replace function public.add_sale(
+  p_date date, p_no text, p_customer text, p_type text, p_amount numeric, p_terms int, p_received numeric, p_mode text,
+  p_remarks text default '', p_discount numeric default 0, p_method text default null
+) returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_id bigint; v_mid bigint; v_rec numeric := round(coalesce(p_received, 0), 2); v_amt numeric := round(p_amount, 2); v_disc numeric := round(coalesce(p_discount, 0), 2);
+begin
+  perform private.require_user();
+  if private.my_role() = 'accountant' and p_date <> private.shop_today() then raise exception 'You can record sales for today only.'; end if;
+  if coalesce(trim(p_customer), '') = '' then raise exception 'Enter a customer name.'; end if;
+  if coalesce(v_amt, 0) <= 0 then raise exception 'Enter the sale amount.'; end if;
+  if p_type not in ('Cash','POS','Credit') then raise exception 'Choose a sale type.'; end if;
+  if v_disc < 0 or v_rec < 0 then raise exception 'Amounts cannot be negative.'; end if;
+  if v_rec + v_disc > v_amt + 0.005 then raise exception 'Amount received plus discount is more than the sale amount.'; end if;
+  if p_date > private.shop_today() then raise exception 'The date cannot be in the future.'; end if;
+  if exists (select 1 from public.closed_days where date = p_date) then raise exception 'That day is closed. An owner must reopen it first.'; end if;
+  if exists (select 1 from public.invoices where no = trim(p_no)) then raise exception 'Invoice % already exists.', p_no; end if;
+  insert into public.invoices(no, date, customer, type, amount, terms, remarks, discount, discount_date, created_by)
+  values (trim(p_no), p_date, trim(p_customer), p_type, v_amt, case when p_type = 'Credit' then coalesce(p_terms, 0) else 0 end,
+          coalesce(p_remarks, ''), v_disc, case when v_disc > 0 then p_date end, auth.uid())
+  returning id into v_id;
+  if v_rec > 0.005 then
+    v_mid := private.add_movement(p_date, 'customer', case when p_mode = 'Bank' then 'bank' else 'till' end, v_rec, 'receipt',
+                                  p_type || ' sale ' || trim(p_no) || ', ' || trim(p_customer), null,
+                                  coalesce(p_method, case when p_type = 'POS' then 'POS' when p_mode = 'Bank' then 'Transfer' end));
+    insert into public.allocations(movement_id, invoice_id, amount) values (v_mid, v_id, v_rec);
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.receive_payment(p_date date, p_customer text, p_amount numeric, p_mode text, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_left numeric := round(p_amount, 2); v_owed numeric; v_mid bigint; r record; v_use numeric;
+begin
+  perform private.require_owner();
+  select coalesce(sum(balance), 0) into v_owed from private.invoice_bal where customer = p_customer and balance > 0.005;
+  if v_owed <= 0.005 then raise exception 'Nothing to allocate this payment to.'; end if;
+  if v_left > v_owed + 0.005 then raise exception 'The customer only owes %. Lower the amount.', to_char(v_owed, 'FM999,999,990.00'); end if;
+  v_mid := private.add_movement(p_date, 'customer', case when p_mode = 'Bank' then 'bank' else 'till' end, v_left, 'receipt', 'Payment from ' || p_customer, null,
+                                case when p_mode = 'Bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, balance from private.invoice_bal where customer = p_customer and balance > 0.005 order by due, id loop
+    exit when v_left <= 0.005;
+    v_use := least(v_left, r.balance);
+    insert into public.allocations(movement_id, invoice_id, amount) values (v_mid, r.id, v_use);
+    v_left := round(v_left - v_use, 2);
+  end loop;
+  return v_mid;
+end $$;
+
+-- You choose how much goes to each invoice. p_lines: [{"id": 12, "amount": 500}, ...]
+create or replace function public.receive_payment_manual(p_date date, p_customer text, p_mode text, p_lines jsonb, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare r record; v_bal numeric; v_total numeric := 0; v_mid bigint;
+begin
+  perform private.require_owner();
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    select balance into v_bal from private.invoice_bal where id = r.id and customer = p_customer;
+    if v_bal is null then raise exception 'An invoice does not belong to this customer.'; end if;
+    if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the invoice balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
+    v_total := v_total + r.amt;
+  end loop;
+  if v_total <= 0.005 then raise exception 'Enter an amount for at least one invoice.'; end if;
+  v_mid := private.add_movement(p_date, 'customer', case when p_mode = 'Bank' then 'bank' else 'till' end, v_total, 'receipt', 'Payment from ' || p_customer, null,
+                                case when p_mode = 'Bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    insert into public.allocations(movement_id, invoice_id, amount) values (v_mid, r.id, r.amt);
+  end loop;
+  return v_mid;
+end $$;
+
+create or replace function public.add_bill(p_date date, p_no text, p_supplier text, p_amount numeric, p_terms int, p_pdc date,
+  p_supplier_inv text default '', p_remarks text default '', p_discount numeric default 0)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_id bigint; v_disc numeric := round(coalesce(p_discount, 0), 2);
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_supplier), '') = '' then raise exception 'Enter a supplier name.'; end if;
+  if coalesce(p_amount, 0) <= 0 then raise exception 'Enter the bill amount.'; end if;
+  if v_disc < 0 or v_disc > p_amount then raise exception 'The discount cannot be more than the bill amount.'; end if;
+  if exists (select 1 from public.bills where no = trim(p_no)) then raise exception 'Bill % already exists.', p_no; end if;
+  insert into public.bills(no, date, supplier, amount, terms, pdc_date, supplier_inv, remarks, discount, discount_date, created_by)
+  values (trim(p_no), p_date, trim(p_supplier), round(p_amount, 2), coalesce(p_terms, 0), p_pdc, coalesce(p_supplier_inv, ''), coalesce(p_remarks, ''),
+          v_disc, case when v_disc > 0 then p_date end, auth.uid()) returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.pay_bills(p_date date, p_supplier text, p_amount numeric, p_from text, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_left numeric := round(p_amount, 2); v_owed numeric; v_mid bigint; r record; v_use numeric;
+begin
+  perform private.require_owner();
+  if p_from not in ('till','bank') then raise exception 'Pay from the till or the bank.'; end if;
+  select coalesce(sum(balance), 0) into v_owed from private.bill_bal where supplier = p_supplier and balance > 0.005;
+  if v_owed <= 0.005 then raise exception 'Nothing to allocate this payment to.'; end if;
+  if v_left > v_owed + 0.005 then raise exception 'You only owe % to this supplier. Lower the amount.', to_char(v_owed, 'FM999,999,990.00'); end if;
+  v_mid := private.add_movement(p_date, p_from, 'supplier', v_left, 'payment', 'Payment to ' || p_supplier, null, case when p_from = 'bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, balance from private.bill_bal where supplier = p_supplier and balance > 0.005 order by due, id loop
+    exit when v_left <= 0.005;
+    v_use := least(v_left, r.balance);
+    insert into public.allocations(movement_id, bill_id, amount) values (v_mid, r.id, v_use);
+    v_left := round(v_left - v_use, 2);
+  end loop;
+  return v_mid;
+end $$;
+
+create or replace function public.pay_bills_manual(p_date date, p_supplier text, p_from text, p_lines jsonb, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare r record; v_bal numeric; v_total numeric := 0; v_mid bigint;
+begin
+  perform private.require_owner();
+  if p_from not in ('till','bank') then raise exception 'Pay from the till or the bank.'; end if;
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    select balance into v_bal from private.bill_bal where id = r.id and supplier = p_supplier;
+    if v_bal is null then raise exception 'A bill does not belong to this supplier.'; end if;
+    if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the bill balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
+    v_total := v_total + r.amt;
+  end loop;
+  if v_total <= 0.005 then raise exception 'Enter an amount for at least one bill.'; end if;
+  v_mid := private.add_movement(p_date, p_from, 'supplier', v_total, 'payment', 'Payment to ' || p_supplier, null, case when p_from = 'bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    insert into public.allocations(movement_id, bill_id, amount) values (v_mid, r.id, r.amt);
+  end loop;
+  return v_mid;
+end $$;
+
+-- Discount given to a customer (p_kind 'invoice') or received from a supplier (p_kind 'bill'). Set to 0 to remove.
+create or replace function public.set_discount(p_kind text, p_id bigint, p_amount numeric, p_date date default null)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_amt numeric := round(coalesce(p_amount, 0), 2); v_amount numeric; v_paid numeric;
+begin
+  perform private.require_owner();
+  if v_amt < 0 then raise exception 'The discount cannot be negative.'; end if;
+  if p_kind = 'invoice' then
+    select amount, paid into v_amount, v_paid from private.invoice_bal where id = p_id;
+    if not found then raise exception 'Invoice not found.'; end if;
+    if v_amt > v_amount - v_paid + 0.005 then raise exception 'The discount is more than what is still owed on this invoice.'; end if;
+    update public.invoices set discount = v_amt, discount_date = case when v_amt > 0 then coalesce(p_date, private.shop_today()) end where id = p_id;
+  elsif p_kind = 'bill' then
+    select amount, paid into v_amount, v_paid from private.bill_bal where id = p_id;
+    if not found then raise exception 'Bill not found.'; end if;
+    if v_amt > v_amount - v_paid + 0.005 then raise exception 'The discount is more than what is still owed on this bill.'; end if;
+    update public.bills set discount = v_amt, discount_date = case when v_amt > 0 then coalesce(p_date, private.shop_today()) end where id = p_id;
+  else raise exception 'Unknown discount type.'; end if;
+end $$;
+
+create or replace function public.add_expense(p_date date, p_from text, p_amount numeric, p_category text, p_note text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_owner();
+  if p_from not in ('till','bank','ownerA','ownerB') then raise exception 'Choose where the money came from.'; end if;
+  if p_category not in ('Direct','Indirect','Miscellaneous','Daily') then raise exception 'Choose a category.'; end if;
+  return private.add_movement(p_date, p_from, 'expense', p_amount, 'expense', coalesce(nullif(p_note, ''), p_category), p_category,
+                              case when p_from = 'bank' then 'Transfer' end);
+end $$;
+
+-- kind: take | deposit | return | spend | keep | withdraw
+create or replace function public.move_cash(p_date date, p_kind text, p_owner text, p_amount numeric, p_note text, p_category text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_from text; v_to text; v_label text; v_name text;
+begin
+  perform private.require_owner();
+  if p_kind <> 'withdraw' and p_owner not in ('ownerA','ownerB') then raise exception 'Choose an owner.'; end if;
+  v_name := case p_owner when 'ownerA' then 'Yusuf' else 'Hunaid' end;
+  case p_kind
+    when 'take'     then v_from := 'till';    v_to := p_owner;   v_label := v_name || ' took cash';
+    when 'deposit'  then v_from := p_owner;   v_to := 'bank';    v_label := v_name || ' cash deposit';
+    when 'return'   then v_from := p_owner;   v_to := 'till';    v_label := v_name || ' returned cash to till';
+    when 'spend'    then v_from := p_owner;   v_to := 'expense'; v_label := v_name || ' spent on business';
+    when 'keep'     then v_from := p_owner;   v_to := 'personal'; v_label := v_name || ' kept personally';
+    when 'withdraw' then v_from := 'bank';    v_to := 'till';    v_label := 'Cash withdrawal for till';
+    else raise exception 'Unknown cash movement.';
+  end case;
+  return private.add_movement(p_date, v_from, v_to, p_amount, p_kind,
+    case when coalesce(p_note, '') <> '' then v_label || ': ' || p_note else v_label end,
+    case when p_kind = 'spend' then coalesce(nullif(p_category, ''), 'Miscellaneous') end,
+    null, case when p_kind = 'keep' then p_owner end);
+end $$;
+
+-- Partner draws and repayments. p_kind: withdraw | repay. p_source: till | bank | carried (cash the partner is carrying).
+create or replace function public.partner_move(p_date date, p_kind text, p_partner text, p_amount numeric, p_source text, p_note text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_name text := case p_partner when 'ownerA' then 'Yusuf' else 'Hunaid' end; v_acct text;
+begin
+  perform private.require_owner();
+  if p_partner not in ('ownerA','ownerB') then raise exception 'Choose a partner.'; end if;
+  if p_source not in ('till','bank','carried') then raise exception 'Choose cash, bank or carried cash.'; end if;
+  v_acct := case when p_source = 'carried' then p_partner else p_source end;
+  if p_kind = 'withdraw' then
+    return private.add_movement(p_date, v_acct, 'personal', p_amount, 'draw', v_name || ' withdrawal' || case when coalesce(p_note, '') <> '' then ': ' || p_note else '' end,
+                                null, case when v_acct = 'bank' then 'Transfer' end, p_partner);
+  elsif p_kind = 'repay' then
+    return private.add_movement(p_date, 'personal', v_acct, p_amount, 'repay', v_name || ' repayment' || case when coalesce(p_note, '') <> '' then ': ' || p_note else '' end,
+                                null, case when v_acct = 'bank' then 'Transfer' end, p_partner);
+  else raise exception 'Unknown partner entry.'; end if;
+end $$;
+
+create or replace function public.set_partner_opening(p_partner text, p_amount numeric)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_owner();
+  if p_amount < 0 then raise exception 'Enter zero or more.'; end if;
+  update public.partners set opening_due = round(p_amount, 2) where acct = p_partner;
+  if not found then raise exception 'Choose a partner.'; end if;
+end $$;
+
+-- A bank-only entry that no sale, payment or deposit created. p_type: charge | in | out. p_method: Transfer | Cheque.
+create or replace function public.add_bank_entry(p_date date, p_type text, p_party text, p_amount numeric, p_note text, p_method text default 'Transfer')
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_text text := trim(concat_ws(', ', nullif(trim(p_party), ''), nullif(trim(p_note), '')));
+begin
+  perform private.require_owner();
+  if p_method not in ('Transfer','Cheque') then raise exception 'Choose transfer or cheque.'; end if;
+  if p_type = 'charge' then return private.add_movement(p_date, 'bank', 'expense', p_amount, 'expense', coalesce(nullif(v_text, ''), 'Bank charge'), 'Indirect', p_method);
+  elsif p_type = 'in' then return private.add_movement(p_date, 'equity', 'bank', p_amount, 'bank_in', coalesce(nullif(v_text, ''), 'Bank deposit'), null, p_method);
+  elsif p_type = 'out' then return private.add_movement(p_date, 'bank', 'other', p_amount, 'bank_out', coalesce(nullif(v_text, ''), 'Bank payment'), null, p_method);
+  else raise exception 'Choose charge, money in or money out.'; end if;
+end $$;
+
+-- Loans. kind 'installment' (monthly schedule) or 'lump' (one repayment, possibly in parts).
+create or replace function public.add_loan(p_lender text, p_principal numeric, p_installment numeric, p_term int, p_first_due date, p_paid int,
+  p_kind text default 'installment', p_date_received date default null, p_receive_to text default null, p_lump_due date default null,
+  p_contingent numeric default 0, p_repaid_before numeric default 0)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_id bigint; k int;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_lender), '') = '' then raise exception 'Enter the lender.'; end if;
+  if p_kind = 'installment' and (coalesce(p_term, 0) < 1 or coalesce(p_installment, 0) <= 0 or p_first_due is null) then raise exception 'Enter the installment, number of installments and first due date.'; end if;
+  if p_kind = 'lump' and coalesce(p_principal, 0) <= 0 then raise exception 'Enter the loan amount.'; end if;
+  if p_kind not in ('installment','lump') then raise exception 'Unknown loan type.'; end if;
+  insert into public.loans(lender, principal, installment, term, first_due, kind, date_received, contingent, lump_due, repaid_before)
+  values (trim(p_lender), coalesce(p_principal, 0), coalesce(p_installment, 0), case when p_kind = 'lump' then 0 else p_term end,
+          coalesce(p_first_due, p_lump_due, private.shop_today()), p_kind, p_date_received, coalesce(p_contingent, 0), p_lump_due, coalesce(p_repaid_before, 0))
+  returning id into v_id;
+  if p_kind = 'installment' then
+    for k in 1..least(coalesce(p_paid, 0), p_term) loop
+      insert into public.loan_payments(loan_id, n, date, movement_id) values (v_id, k, (p_first_due + make_interval(months => k - 1))::date, null);
+    end loop;
+  end if;
+  if p_receive_to in ('bank','till') and p_date_received is not null and p_principal > 0 then   -- the loan money arriving
+    perform private.add_movement(p_date_received, 'loan', p_receive_to, p_principal, 'loan_in', 'Loan received from ' || trim(p_lender), null,
+                                 case when p_receive_to = 'bank' then 'Transfer' end, null, v_id);
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.pay_installment(p_loan_id bigint, p_n int, p_from text, p_date date)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare l public.loans; v_mid bigint;
+begin
+  perform private.require_owner();
+  select * into l from public.loans where id = p_loan_id;
+  if not found then raise exception 'Loan not found.'; end if;
+  if l.kind <> 'installment' then raise exception 'This loan is repaid in one amount. Use Repay.'; end if;
+  if p_n < 1 or p_n > l.term then raise exception 'No such installment.'; end if;
+  if exists (select 1 from public.loan_payments where loan_id = p_loan_id and n = p_n) then raise exception 'Already paid.'; end if;
+  if p_from not in ('bank','till') then raise exception 'Pay from the bank or the till.'; end if;
+  v_mid := private.add_movement(p_date, p_from, 'loan', l.installment, 'loan', l.lender || ', installment ' || p_n, null, case when p_from = 'bank' then 'Transfer' end, null, p_loan_id);
+  insert into public.loan_payments(loan_id, n, date, movement_id) values (p_loan_id, p_n, p_date, v_mid);
+  return v_mid;
+end $$;
+
+-- Repay (all or part of) a lump-sum loan.
+create or replace function public.repay_loan(p_loan_id bigint, p_amount numeric, p_from text, p_date date)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare l public.loans; v_repaid numeric;
+begin
+  perform private.require_owner();
+  select * into l from public.loans where id = p_loan_id;
+  if not found then raise exception 'Loan not found.'; end if;
+  if l.kind <> 'lump' then raise exception 'This loan is repaid by installments.'; end if;
+  if p_from not in ('bank','till') then raise exception 'Pay from the bank or the till.'; end if;
+  select coalesce(sum(amount), 0) into v_repaid from public.movements where ref_loan = p_loan_id and kind = 'loan';
+  if round(p_amount, 2) > l.principal - l.repaid_before - v_repaid + 0.005 then
+    raise exception 'Only % is still owed on this loan.', to_char(l.principal - l.repaid_before - v_repaid, 'FM999,999,990.00'); end if;
+  return private.add_movement(p_date, p_from, 'loan', p_amount, 'loan', l.lender || ', repayment', null, case when p_from = 'bank' then 'Transfer' end, null, p_loan_id);
+end $$;
+
+create or replace function public.set_loan_contingent(p_loan_id bigint, p_amount numeric)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_owner();
+  update public.loans set contingent = greatest(round(coalesce(p_amount, 0), 2), 0) where id = p_loan_id;
+end $$;
+
+-- Planning, partner liabilities and the position notes. Only keys that start plan_, liab_ or fp_.
+create or replace function public.save_settings(p jsonb) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare k text; v text;
+begin
+  perform private.require_owner();
+  for k, v in select key, value from jsonb_each_text(p) loop
+    if k !~ '^(plan_|liab_|fp_)' then raise exception 'Setting % cannot be changed here.', k; end if;
+    insert into public.settings(key, value) values (k, v) on conflict (key) do update set value = excluded.value;
+  end loop;
+end $$;
+
+-- Actual month results. Empty sales and profit removes the month.
+create or replace function public.save_actual(p_month date, p_sales numeric, p_gp numeric) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_m date := date_trunc('month', p_month)::date;
+begin
+  perform private.require_owner();
+  if p_sales is null and p_gp is null then delete from public.actuals where month = v_m; return; end if;
+  if p_sales is null or p_gp is null then raise exception 'Enter both sales and gross profit for the month.'; end if;
+  insert into public.actuals(month, sales, gross_profit) values (v_m, round(p_sales, 2), round(p_gp, 2))
+  on conflict (month) do update set sales = excluded.sales, gross_profit = excluded.gross_profit;
+end $$;
+
+-- ------------------------------------------------------- new users
+create or replace function private.handle_new_user() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into public.profiles(id, name, role) values (new.id, coalesce(new.raw_user_meta_data->>'name', new.email), 'accountant') on conflict do nothing;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function private.handle_new_user();
+insert into public.profiles(id, name, role) select id, coalesce(raw_user_meta_data->>'name', email), 'accountant' from auth.users on conflict do nothing;
+
+-- ------------------------------------------------ security (RLS + grants)
+alter table public.profiles enable row level security;
+alter table public.settings enable row level security;
+alter table public.invoices enable row level security;
+alter table public.bills enable row level security;
+alter table public.movements enable row level security;
+alter table public.allocations enable row level security;
+alter table public.statement_lines enable row level security;
+alter table public.closed_days enable row level security;
+alter table public.loans enable row level security;
+alter table public.loan_payments enable row level security;
+alter table public.partners enable row level security;
+alter table public.actuals enable row level security;
+
+drop policy if exists own_profile on public.profiles;
+create policy own_profile on public.profiles for select to authenticated using (id = auth.uid() or public.is_owner());
+do $$ declare t text; begin
+  foreach t in array array['settings','invoices','bills','movements','allocations','statement_lines','closed_days','loans','loan_payments','partners','actuals'] loop
+    execute format('drop policy if exists owner_read on public.%I', t);
+    execute format('create policy owner_read on public.%I for select to authenticated using (public.is_owner())', t);
+  end loop;
+end $$;
+
+-- Tables: read only, nobody writes directly. Functions: signed-in users only.
+revoke all on all tables in schema public from anon, authenticated;
+grant select on all tables in schema public to authenticated;
+revoke execute on all functions in schema public from public, anon;
+grant execute on all functions in schema public to authenticated;
+
+-- Live updates for the dashboard on every device
+do $$ declare t text; begin
+  foreach t in array array['movements','invoices','bills','closed_days','statement_lines','loan_payments','loans'] loop
+    begin execute format('alter publication supabase_realtime add table public.%I', t);
+    exception when duplicate_object then null; when undefined_object then null; end;
+  end loop;
+end $$;

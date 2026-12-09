@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react'
+import { useState as useS } from 'react'
+import { useStore, actions, LIVE } from './lib/data'
+import Dashboard from './screens/Dashboard'
+import Sales from './screens/Sales'
+import Purchases from './screens/Purchases'
+import Expenses from './screens/Expenses'
+import Custody from './screens/Custody'
+import Bank from './screens/Bank'
+import DayClose from './screens/DayClose'
+import Loans from './screens/Loans'
+import Reports from './screens/Reports'
+import Accountant from './screens/Accountant'
+import Phone from './screens/Phone'
+import Setup from './screens/Setup'
+import Partners from './screens/Partners'
+import Daily from './screens/Daily'
+import Actions from './screens/Actions'
+import Planning from './screens/Planning'
+import { usePwa, OfflineBar, InstallHint } from './pwa'
+
+const NAV = [['dashboard', 'Dashboard'], ['actions', 'Action items'], ['custody', 'Cash with owners'], ['sales', 'Sales'], ['purchases', 'Purchases'], ['expenses', 'Expenses'], ['bank', 'Bank'], ['daily', 'Daily cash flow'], ['dayclose', 'Close the day'], ['partners', 'Partner withdrawals'], ['loans', 'Loans'], ['reports', 'Reports'], ['planning', 'Planning'], ['setup', 'Setup']]
+const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, partners: Partners, loans: Loans, reports: Reports, planning: Planning, setup: Setup }
+
+const useWide = () => {
+  const [w, setW] = useState(() => window.innerWidth > 760)
+  useEffect(() => { const f = () => setW(window.innerWidth > 760); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
+  return w
+}
+const useRoute = () => {
+  const get = () => location.hash.replace('#/', '') || 'dashboard'
+  const [r, setR] = useState(get)
+  useEffect(() => { const f = () => setR(get()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f) }, [])
+  return [r, (k) => { location.hash = '#/' + k }]
+}
+
+function LiveLogin() {
+  const [email, setEmail] = useS('')
+  const [pw, setPw] = useS('')
+  const [err, setErr] = useS('')
+  const [busy, setBusy] = useS(false)
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('')
+    const r = await actions.signIn(email, pw)
+    if (r && r.error) setErr(r.error)
+    setBusy(false)
+  }
+  return (
+    <div className="login"><form className="login-box" onSubmit={submit}>
+      <h1>Shop Cash</h1>
+      <div className="muted">Sign in with your own email and password.</div>
+      <div className="field"><label htmlFor="li-e">Email</label><input id="li-e" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
+      <div className="field"><label htmlFor="li-p">Password</label><input id="li-p" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></div>
+      {err && <div className="callout bad" role="alert">{err}</div>}
+      <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+    </form></div>
+  )
+}
+
+function NotConnected() {
+  return (
+    <div className="login"><div className="login-box">
+      <h1>Shop Cash</h1>
+      <div className="callout warn">This app is not connected to its database yet. In Vercel, add the settings VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see the README), then deploy again.</div>
+    </div></div>
+  )
+}
+
+export default function App() {
+  const s = useStore()
+  const wide = useWide()
+  const [route, go] = useRoute()
+  const [preview, setPreview] = useState(false)
+  const pwa = usePwa()
+  if (!LIVE) return <NotConnected />
+  if (!s.ready) return <div className="login"><div className="login-box"><h1>Shop Cash</h1><div className="muted">Loading...</div></div></div>
+  if (!s.user) return <LiveLogin />
+  if (!s.loaded) return (
+    <div className="login"><div className="login-box"><h1>Shop Cash</h1>
+      {s.loadError ? <><div className="callout bad" role="alert">{s.loadError}</div><button className="btn" onClick={() => actions.retry()}>Try again</button><button className="btn" onClick={() => actions.logout()}>Sign out</button></> : <div className="muted">Loading your figures...</div>}
+    </div></div>
+  )
+  const owner = s.user.role === 'owner'
+  const logout = <button onClick={() => actions.logout()}>Sign out</button>
+
+  if (!owner) return (
+    <div className="app">
+      <aside className="side"><div className="brand">Shop Cash</div><a className="on" href="#/">Sales register</a>
+        <div className="foot"><span>{s.user.name}</span>{logout}</div></aside>
+      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><Accountant s={s} /></main>
+    </div>
+  )
+
+  if (!wide || preview) return (
+    <div className={preview && wide ? 'phone-stage' : ''}>
+      <div className={preview && wide ? 'phone-frame' : 'phone-full'}>
+        <OfflineBar online={pwa.online && !s.stale} /><Phone s={s} pwa={pwa} />
+      </div>
+      {preview && wide && <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}><button className="btn dark" onClick={() => setPreview(false)}>Back to desktop view</button></div>}
+    </div>
+  )
+
+  const Screen = SCREENS[route] || Dashboard
+  return (
+    <div className="app">
+      <aside className="side">
+        <div className="brand">Shop Cash</div>
+        {NAV.map(([k, l]) => <a key={k} href={'#/' + k} className={route === k || (k === 'dashboard' && !SCREENS[route]) ? 'on' : ''}>{l}</a>)}
+        <div className="foot">
+          <span>{s.user.name}</span>
+          <button onClick={() => setPreview(true)}>Preview phone view</button>
+          {logout}
+        </div>
+      </aside>
+      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><Screen s={s} go={go} /></main>
+    </div>
+  )
+}

@@ -1,0 +1,205 @@
+import { useSyncExternalStore } from 'react'
+import { createClient } from '@supabase/supabase-js'
+import { addMonths } from './dates'
+
+const URL = import.meta.env.VITE_SUPABASE_URL
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
+export const configured = !!(URL && KEY)
+const sb = configured ? createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } }) : null
+const SNAP = 'shopcash-live-snapshot-v1'
+
+const empty = () => ({ v: 4, ready: false, loaded: false, stale: false, loadError: '', user: null, movements: [], invoices: [], bills: [], statement: [], statementOpening: 0, closedDays: {}, loans: [], partners: {}, actuals: {}, settings: {}, acctView: null })
+let state = empty()
+const listeners = new Set()
+const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()) }
+export const useStore = () => useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb) }, () => state)
+
+/* ------------------------------------------------------------- loading */
+async function fetchAll(table, order) {
+  const out = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from(table).select('*').order(order).range(from, from + 999)
+    if (error) throw error
+    out.push(...data)
+    if (data.length < 1000) break
+  }
+  return out
+}
+const num = (x) => Number(x)
+
+async function loadOwner() {
+  const [inv, bills, mov, al, st, cd, loans, lp, settings, partners, actuals] = await Promise.all([
+    fetchAll('invoices', 'id'), fetchAll('bills', 'id'), fetchAll('movements', 'id'), fetchAll('allocations', 'id'),
+    fetchAll('statement_lines', 'id'), fetchAll('closed_days', 'date'), fetchAll('loans', 'id'), fetchAll('loan_payments', 'loan_id'), fetchAll('settings', 'key'), fetchAll('partners', 'acct'), fetchAll('actuals', 'month'),
+  ])
+  const allocBy = {}
+  for (const a of al) (allocBy[a.movement_id] ||= []).push({ type: a.invoice_id ? 'invoice' : 'bill', id: a.invoice_id || a.bill_id, amount: num(a.amount) })
+  const closedDays = {}
+  for (const c of cd) closedDays[c.date] = { by: c.closed_by, expected: num(c.expected), counted: num(c.counted), diff: num(c.diff), reason: c.reason }
+  return {
+    invoices: inv.map((i) => ({ id: i.id, no: i.no, date: i.date, customer: i.customer, type: i.type, amount: num(i.amount), terms: i.terms, discount: num(i.discount), discountDate: i.discount_date, remarks: i.remarks })),
+    bills: bills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
+    movements: mov.map((m) => ({ id: m.id, date: m.date, from: m.from_acct, to: m.to_acct, amount: num(m.amount), kind: m.kind, note: m.note, category: m.category || undefined, by: m.by_name || '', method: m.method || '', partner: m.partner || '', refLoan: m.ref_loan, alloc: allocBy[m.id] || [] })),
+    statement: st.map((l) => ({ id: l.id, date: l.date, desc: l.descr, in: num(l.money_in), out: num(l.money_out), movementId: l.movement_id })),
+    statementOpening: num(settings.find((x) => x.key === 'statement_opening')?.value || 0),
+    closedDays,
+    loans: loans.map((l) => {
+      const paid = {}
+      for (const p of lp.filter((x) => x.loan_id === l.id)) paid[p.n] = { date: p.date, movementId: p.movement_id }
+      return { id: l.id, lender: l.lender, kind: l.kind, principal: num(l.principal), installment: num(l.installment), term: l.term, dateReceived: l.date_received, lumpDue: l.lump_due, contingent: num(l.contingent), repaidBefore: num(l.repaid_before), dues: Array.from({ length: l.term }, (_, i) => addMonths(l.first_due, i)), paid }
+    }),
+    partners: Object.fromEntries(partners.map((x) => [x.acct, num(x.opening_due)])),
+    actuals: Object.fromEntries(actuals.map((a) => [a.month, { sales: num(a.sales), gp: num(a.gross_profit) }])),
+    settings: Object.fromEntries(settings.map((x) => [x.key, x.value])),
+    acctView: null,
+  }
+}
+async function loadAccountant() {
+  const { data: v, error } = await sb.rpc('accountant_view')
+  if (error) throw error
+  return {
+    acctView: { date: v.date, till: v.till, nextInvoiceNo: v.nextInvoiceNo, customers: v.customers },
+    invoices: v.invoices.map((i) => ({ ...i, amount: num(i.amount), paidOverride: num(i.paid), discount: 0 })),
+    movements: [], bills: [], statement: [], loans: [], statementOpening: 0,
+    closedDays: v.closed ? { [v.date]: { by: v.closed.by, expected: num(v.closed.expected), counted: num(v.closed.counted), diff: num(v.closed.diff), reason: v.closed.reason } } : {},
+  }
+}
+
+let refreshing = null
+export function refresh() {
+  if (!state.user) return Promise.resolve()
+  if (refreshing) return refreshing
+  refreshing = (async () => {
+    try {
+      const data = state.user.role === 'owner' ? await loadOwner() : await loadAccountant()
+      set({ ...data, loaded: true, stale: false, loadError: '' })
+      try { localStorage.setItem(SNAP, JSON.stringify({ uid: state.user.id, data, at: Date.now() })) } catch (e) { /* storage blocked */ }
+    } catch (e) {
+      if (!navigator.onLine) restoreSnapshot()
+      else set({ loadError: e.message || 'Could not load data.' })
+    } finally { refreshing = null }
+  })()
+  return refreshing
+}
+function restoreSnapshot() {
+  try {
+    const snap = JSON.parse(localStorage.getItem(SNAP) || 'null')
+    if (snap && snap.uid === state.user?.id) set({ ...snap.data, loaded: true, stale: true })
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------------------------------------------------------------- auth */
+let channel = null
+function subscribe() {
+  if (channel) { sb.removeChannel(channel); channel = null }
+  if (state.user?.role !== 'owner') return
+  let t
+  channel = sb.channel('shop-changes').on('postgres_changes', { event: '*', schema: 'public' }, () => { clearTimeout(t); t = setTimeout(refresh, 400) }).subscribe()
+}
+async function enter(authUser) {
+  const { data, error } = await sb.from('profiles').select('*').eq('id', authUser.id).maybeSingle()
+  if (error || !data) {
+    if (!navigator.onLine) { set({ user: { id: authUser.id, name: authUser.email, role: 'owner' } }); restoreSnapshot(); return {} }
+    await sb.auth.signOut()
+    return { error: error ? error.message : 'This login has no profile. Ask an owner to set your role.' }
+  }
+  set({ user: { id: data.id, name: data.name, role: data.role } })
+  await refresh()
+  subscribe()
+  return {}
+}
+async function init() {
+  if (!configured) return
+  try {
+    const { data } = await sb.auth.getSession()
+    if (data.session) await enter(data.session.user)
+  } catch (e) { /* offline at start: fall through to login */ }
+  set({ ready: true })
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { if (channel) sb.removeChannel(channel); channel = null; set({ ...empty(), ready: true }) } })
+  const wake = () => { if (document.visibilityState === 'visible') refresh() }
+  document.addEventListener('visibilitychange', wake)
+  window.addEventListener('online', refresh)
+}
+init()
+
+/* --------------------------------------------------------------- actions */
+let inflight = false
+async function rpc(fn, args) {
+  if (inflight) return { error: 'Please wait, the last entry is still saving.' }
+  if (!navigator.onLine) return { error: 'You are offline. Nothing was saved.' }
+  inflight = true
+  try {
+    const { data, error } = await sb.rpc(fn, args)
+    if (error) return { error: /fetch|network/i.test(error.message) ? 'No connection. Nothing was saved.' : error.message }
+    await refresh()
+    return { ok: true, data }
+  } catch (e) {
+    return { error: 'No connection. Nothing was saved.' }
+  } finally { inflight = false }
+}
+
+const normDate = (d) => {
+  const m = String(d).trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  const x = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : String(d).trim()
+  return /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null
+}
+const cells = (text) => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => l.split(',').map((p) => p.trim().replace(/^"|"$/g, '')))
+const money = (x) => parseFloat(String(x || '').replace(/[^0-9.-]/g, '')) || 0
+
+export const actions = {
+  async signIn(email, password) {
+    const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password })
+    if (error) return { error: /fetch|network/i.test(error.message) ? 'No connection.' : 'Wrong email or password.' }
+    return enter(data.user)
+  },
+  async logout() { await sb.auth.signOut(); set({ ...empty(), ready: true }) },
+  async login() { return { error: 'Use signIn' } },
+  retry: () => refresh(),
+  async reset() { return { error: 'Not available on live data.' } },
+
+  addSale: (a) => rpc('add_sale', { p_date: a.date, p_no: String(a.no), p_customer: a.customer, p_type: a.type, p_amount: a.amount, p_terms: Number(a.terms) || 0, p_received: a.received || 0, p_mode: a.mode, p_remarks: a.remarks || '', p_discount: a.discount || 0, p_method: a.method || null }),
+  receivePayment: (a) => rpc('receive_payment', { p_date: a.date, p_customer: a.customer, p_amount: a.amount, p_mode: a.mode, p_method: a.method || null }),
+  receivePaymentManual: (a) => rpc('receive_payment_manual', { p_date: a.date, p_customer: a.customer, p_mode: a.mode, p_lines: a.lines, p_method: a.method || null }),
+  addBill: (a) => rpc('add_bill', { p_date: a.date, p_no: String(a.no), p_supplier: a.supplier, p_amount: a.amount, p_terms: Number(a.terms) || 0, p_pdc: a.pdcDate || null, p_supplier_inv: a.supplierInv || '', p_remarks: a.remarks || '', p_discount: a.discount || 0 }),
+  payBills: (a) => rpc('pay_bills', { p_date: a.date, p_supplier: a.supplier, p_amount: a.amount, p_from: a.from, p_method: a.method || null }),
+  payBillsManual: (a) => rpc('pay_bills_manual', { p_date: a.date, p_supplier: a.supplier, p_from: a.from, p_lines: a.lines, p_method: a.method || null }),
+  setDiscount: (a) => rpc('set_discount', { p_kind: a.kind, p_id: a.id, p_amount: a.amount || 0, p_date: a.date || null }),
+  addExpense: (a) => rpc('add_expense', { p_date: a.date, p_from: a.from, p_amount: a.amount, p_category: a.category, p_note: a.note || '' }),
+  moveCash: (a) => rpc('move_cash', { p_date: a.date, p_kind: a.kind, p_owner: a.owner || null, p_amount: a.amount, p_note: a.note || '', p_category: a.category || null }),
+  partnerMove: (a) => rpc('partner_move', { p_date: a.date, p_kind: a.kind, p_partner: a.partner, p_amount: a.amount, p_source: a.source, p_note: a.note || '' }),
+  setPartnerOpening: (a) => rpc('set_partner_opening', { p_partner: a.partner, p_amount: a.amount || 0 }),
+  addBankEntry: (a) => rpc('add_bank_entry', { p_date: a.date, p_type: a.type, p_party: a.party || '', p_amount: a.amount, p_note: a.note || '', p_method: a.method || 'Transfer' }),
+  closeDay: (a) => (Number.isNaN(a.counted) ? { error: 'Enter the cash counted.' } : rpc('close_day', { p_date: a.date, p_counted: a.counted, p_reason: a.reason || '' })),
+  reopenDay: (date) => rpc('reopen_day', { p_date: date }),
+  payInstallment: (a) => rpc('pay_installment', { p_loan_id: a.loanId, p_n: a.n, p_from: a.from || 'bank', p_date: a.date }),
+  repayLoan: (a) => rpc('repay_loan', { p_loan_id: a.loanId, p_amount: a.amount, p_from: a.from, p_date: a.date }),
+  setLoanContingent: (a) => rpc('set_loan_contingent', { p_loan_id: a.loanId, p_amount: a.amount || 0 }),
+  saveSettings: (obj) => rpc('save_settings', { p: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, String(v ?? '')])) }),
+  saveActual: (a) => rpc('save_actual', { p_month: a.month, p_sales: a.sales === '' || a.sales == null ? null : Number(a.sales), p_gp: a.gp === '' || a.gp == null ? null : Number(a.gp) }),
+  autoMatch: () => rpc('auto_match', {}),
+  recordFromLine: (id, kind) => rpc('record_from_line', { p_line_id: id, p_kind: kind }),
+  async importStatement(text) {
+    const lines = []
+    for (const c of cells(text)) {
+      const date = normDate(c[0]); if (!date || c.length < 3) continue
+      lines.push({ date, desc: c[1], in: money(c[2]), out: money(c[3]) })
+    }
+    if (!lines.length) return { error: 'No valid lines found. Use: date, description, money in, money out.' }
+    return rpc('import_statement', { p_lines: lines })
+  },
+
+  // one-time setup
+  setupOpening: (a) => rpc('setup_opening', { p_date: a.date, p_till: a.till || 0, p_bank: a.bank || 0, p_stmt_open: a.stmtOpen || 0 }),
+  async importInvoices(text) {
+    const rows = cells(text).map((c) => ({ no: c[0], date: normDate(c[1]), customer: c[2], amount: money(c[3]), terms: parseInt(c[4], 10) || 0 })).filter((r) => r.date && r.customer && r.amount > 0)
+    if (!rows.length) return { error: 'No valid lines. Use: invoice no, date, customer, amount outstanding, credit days.' }
+    return rpc('import_open_invoices', { p: rows })
+  },
+  async importBills(text) {
+    const rows = cells(text).map((c) => ({ no: c[0], date: normDate(c[1]), supplier: c[2], amount: money(c[3]), terms: parseInt(c[4], 10) || 0, pdc: c[5] ? normDate(c[5]) : '' })).filter((r) => r.date && r.supplier && r.amount > 0)
+    if (!rows.length) return { error: 'No valid lines. Use: bill no, date, supplier, amount outstanding, credit days, cheque date (optional).' }
+    return rpc('import_open_bills', { p: rows })
+  },
+  addLoan: (a) => rpc('add_loan', { p_lender: a.lender, p_principal: a.principal || 0, p_installment: a.installment || 0, p_term: a.term || 0, p_first_due: a.firstDue || null, p_paid: a.paid || 0, p_kind: a.kind || 'installment', p_date_received: a.dateReceived || null, p_receive_to: a.receiveTo || null, p_lump_due: a.lumpDue || null, p_contingent: a.contingent || 0, p_repaid_before: a.repaidBefore || 0 }),
+  setPartnerOpeningSetup: (a) => rpc('set_partner_opening', { p_partner: a.partner, p_amount: a.amount || 0 }),
+}
