@@ -59,7 +59,7 @@ async function loadAccountant() {
   if (error) throw error
   return {
     acctView: { date: v.date, till: v.till, nextInvoiceNo: v.nextInvoiceNo, customers: v.customers },
-    invoices: v.invoices.map((i) => ({ ...i, amount: num(i.amount), paidOverride: num(i.paid), discount: 0 })),
+    invoices: v.invoices.map((i) => ({ ...i, amount: num(i.amount), paidOverride: num(i.paid), discount: num(i.discount), remarks: i.remarks || '' })),
     movements: [], bills: [], statement: [], loans: [], statementOpening: 0,
     closedDays: v.closed ? { [v.date]: { by: v.closed.by, expected: num(v.closed.expected), counted: num(v.closed.counted), diff: num(v.closed.diff), reason: v.closed.reason } } : {},
   }
