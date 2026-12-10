@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions, allocateOldestFirst, nextInvoiceNo } from '../lib/data'
 import { invoicesView, searchTotals } from '../lib/calc'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
-import { Card, Field, StatusPill, Tabs, KV, useResult, Empty } from '../components'
+import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty } from '../components'
 
 /** One form, one entry: records the sale and the money received. Used by owners and the accountant. */
 export function SaleForm({ s, fixedDate = false, onSaved }) {
@@ -146,40 +146,60 @@ export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false }) {
 
 function ReceivePayment({ s }) {
   const res = useResult()
-  const open = useMemo(() => invoicesView(s).filter((i) => i.balance > 0.005), [s])
-  const customers = [...new Set(open.map((i) => i.customer))]
-  const [f, setF] = useState({ customer: '', amount: '', mode: 'Bank', method: 'Transfer', date: todayStr(), how: 'auto' })
+  const open = useMemo(() => invoicesView(s).filter((i) => i.balance > 0.005).sort((a, b) => (a.due < b.due ? -1 : 1)), [s])
+  const [f, setF] = useState({ no: '', amount: '', mode: 'Bank', method: 'Transfer', date: todayStr(), how: 'one' })
   const [lines, setLines] = useState({})
-  const items = open.filter((i) => i.customer === f.customer).sort((a, b) => (a.due < b.due ? -1 : 1))
+  const inv = open.find((i) => i.no === f.no.trim()) || null          // the invoice that was typed or picked
+  const typedNoMatch = f.no.trim() && !inv
+  const items = inv ? open.filter((i) => i.customer === inv.customer) : []
   const owes = round2(items.reduce((a, i) => a + i.balance, 0))
   const manualTotal = round2(Object.values(lines).reduce((a, v) => a + (parseFloat(v) || 0), 0))
-  const amt = f.how === 'auto' ? parseFloat(f.amount) || 0 : manualTotal
-  const preview = allocateOldestFirst(items, amt)
+  const amt = f.how === 'choose' ? manualTotal : parseFloat(f.amount) || 0
+  const limit = f.how === 'one' ? inv?.balance ?? 0 : owes
+  const tooMuch = inv && amt > limit + 0.005
+  const preview = f.how === 'auto' ? allocateOldestFirst([...items].sort((a, b) => (a.due < b.due ? -1 : 1)), amt) : null
+  const pick = (no) => { setF({ ...f, no, amount: '' }); setLines({}) }
   const submit = async (e) => {
     e.preventDefault()
+    if (!inv) return
     const method = f.mode === 'Bank' ? f.method : null
-    const r = f.how === 'auto'
-      ? await actions.receivePayment({ date: f.date, customer: f.customer, amount: amt, mode: f.mode, method })
-      : await actions.receivePaymentManual({ date: f.date, customer: f.customer, mode: f.mode, method, lines: items.map((i) => ({ id: i.id, amount: parseFloat(lines[i.id]) || 0 })).filter((x) => x.amount > 0) })
-    if (res(r, `Payment of ${money(amt)} recorded.`)) { setF({ ...f, amount: '' }); setLines({}) }
+    let r
+    if (f.how === 'one') r = await actions.receivePaymentManual({ date: f.date, customer: inv.customer, mode: f.mode, method, lines: [{ id: inv.id, amount: amt }] })
+    else if (f.how === 'auto') r = await actions.receivePayment({ date: f.date, customer: inv.customer, amount: amt, mode: f.mode, method })
+    else r = await actions.receivePaymentManual({ date: f.date, customer: inv.customer, mode: f.mode, method, lines: items.map((i) => ({ id: i.id, amount: parseFloat(lines[i.id]) || 0 })).filter((x) => x.amount > 0) })
+    if (res(r, `Payment of ${money(amt)} recorded${f.how === 'one' ? ` against invoice ${inv.no}` : ''}.`)) { setF({ ...f, amount: '', no: f.how === 'one' ? '' : f.no }); setLines({}) }
   }
   return (
-    <Card title="Receive a payment" right="One payment can settle several invoices">
+    <Card title="Receive a payment" right="Pick the invoice the customer is paying">
       <form className="stack" onSubmit={submit}>
         <div className="fgrid">
-          <Field label="Customer" id="rp-c">
-            <select id="rp-c" value={f.customer} onChange={(e) => { setF({ ...f, customer: e.target.value }); setLines({}) }}>
-              <option value="">Choose a customer</option>{customers.map((c) => <option key={c}>{c}</option>)}
-            </select>
+          <Field label="Invoice no." id="rp-n">
+            <input id="rp-n" list="open-invoices" autoComplete="off" placeholder={open.length ? 'Type or pick an invoice no.' : 'No open invoices'} value={f.no} onChange={(e) => pick(e.target.value)} />
+            <datalist id="open-invoices">{open.map((i) => <option key={i.id} value={i.no}>{`${i.customer}, owes ${money(i.balance)}, due ${shortDate(i.due)}`}</option>)}</datalist>
           </Field>
           <Field label="Date" id="rp-d"><input id="rp-d" type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
           <Field label="Received into" id="rp-m"><select id="rp-m" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="Bank">Bank</option><option value="Cash">Shop till</option></select></Field>
           {f.mode === 'Bank' && <Field label="Bank method" id="rp-x"><select id="rp-x" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
         </div>
-        <div className="row"><span className="muted small">Apply it:</span><Tabs value={f.how} onChange={(how) => setF({ ...f, how })} options={[['auto', 'Oldest first'], ['choose', 'I choose the invoices']]} /></div>
-        {f.how === 'auto' ? (
-          <div className="fgrid"><Field label="Amount (AED)" id="rp-a"><input id="rp-a" inputMode="decimal" placeholder={f.customer ? `Owes ${money(owes)}` : '0.00'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field></div>
-        ) : f.customer ? (
+
+        {typedNoMatch && <div className="callout warn"><span>No open invoice has the number <b>{f.no.trim()}</b>. It may be paid already, or the number is different.</span></div>}
+        {inv && (
+          <div className="invcard">
+            <div><span className="muted small">Customer</span><b>{inv.customer}</b></div>
+            <div><span className="muted small">Invoice {inv.no}, {shortDate(inv.date)}</span><b>{money(inv.amount)}</b></div>
+            <div><span className="muted small">Already received{inv.discount ? ' + discount' : ''}</span><b>{money(round2(inv.paid + (inv.discount || 0)))}</b></div>
+            <div><span className="muted small">Still owed, due {shortDate(inv.due)}</span><b className="warnc">{money(inv.balance)}</b></div>
+            {items.length > 1 && <div className="muted small" style={{ gridColumn: '1 / -1' }}>{inv.customer} owes {money(owes)} in total across {items.length} open invoices.</div>}
+          </div>
+        )}
+
+        {inv && <div className="row"><span className="muted small">Apply it to:</span><Tabs value={f.how} onChange={(how) => { setF({ ...f, how, amount: '' }); setLines({}) }} options={[['one', `Invoice ${inv.no} only`], ...(items.length > 1 ? [['auto', 'Oldest first, all their invoices'], ['choose', 'I choose the invoices']] : [])]} /></div>}
+
+        {inv && f.how !== 'choose' && (
+          <div className="fgrid"><Field label="Amount received (AED)" id="rp-a"><input id="rp-a" inputMode="decimal" placeholder={`Up to ${money(limit)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+            <div className="field"><label>&nbsp;</label><button type="button" className="btn" onClick={() => setF({ ...f, amount: String(limit) })}>Fill the full balance</button></div></div>
+        )}
+        {inv && f.how === 'choose' && (
           <div className="tw"><table>
             <thead><tr><th>Invoice</th><th>Due</th><th className="num">Balance</th><th className="num">Receive now</th><th className="num">Balance after</th></tr></thead>
             <tbody>{items.map((i) => (
@@ -188,11 +208,13 @@ function ReceivePayment({ s }) {
                 <td className="num">{money(round2(i.balance - (parseFloat(lines[i.id]) || 0)))}</td></tr>
             ))}<tr className="total"><td colSpan={3}>Total received</td><td className="num">{money(manualTotal)}</td><td /></tr></tbody>
           </table></div>
-        ) : <div className="muted">Choose a customer to see their open invoices.</div>}
-        {f.how === 'auto' && f.customer && amt > 0 && (
+        )}
+        {f.how === 'auto' && inv && amt > 0 && preview && (
           <div className="callout bank"><span>{preview.parts.map((p) => `Invoice ${p.no}: ${money(p.amount)}`).join('   |   ')}{preview.leftover > 0.005 ? `   |   ${money(preview.leftover)} is more than they owe` : ''}</span></div>
         )}
-        <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" type="submit" disabled={!f.customer || !(amt > 0)}>Save payment</button></div>
+        {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(limit)} that is owed{f.how === 'one' ? ` on invoice ${inv.no}` : ''}.</span></div>}
+        {inv && amt > 0 && !tooMuch && f.how === 'one' && <div className="muted small">After this, invoice {inv.no} will owe {money(round2(inv.balance - amt))}{round2(inv.balance - amt) <= 0.005 ? ' and will be marked Paid' : ''}.</div>}
+        <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" type="submit" disabled={!inv || !(amt > 0) || tooMuch}>Save payment</button></div>
       </form>
     </Card>
   )
@@ -202,25 +224,33 @@ export default function Sales({ s }) {
   const all = useMemo(() => invoicesView(s), [s])
   const [q, setQ] = useState('')
   const [st, setSt] = useState('All')
-  const rows = all.filter((i) => (st === 'All' || (st === 'Open' ? i.balance > 0.005 : i.status === st)) && (!q || `${i.customer} ${i.no}`.toLowerCase().includes(q.toLowerCase())))
+  const match = (i) => !q || `${i.customer} ${i.no}`.toLowerCase().includes(q.trim().toLowerCase())
+  const byQuery = all.filter(match)
+  const FILTERS = [['All', () => true], ['Open', (i) => i.balance > 0.005], ['Overdue', (i) => i.status === 'Overdue'], ['Due soon', (i) => i.status === 'Due soon'], ['Paid', (i) => i.balance <= 0.005]]
+  const counts = Object.fromEntries(FILTERS.map(([k, fn]) => [k, byQuery.filter(fn).length]))
+  const rows = byQuery.filter(FILTERS.find(([k]) => k === st)[1])
   const t = searchTotals(rows)
+  const emptyText = q || st !== 'All' ? `No ${st === 'All' ? '' : st.toLowerCase() + ' '}invoices${q ? ` match "${q}"` : ' right now'}.` : 'No sales yet.'
   return (
     <>
       <div className="topbar"><div><h1>Sales register</h1><div className="muted">Every sale, what was received, and what is still owed</div></div></div>
       <SaleForm s={s} />
       <ReceivePayment s={s} />
-      <Card title="Search and follow up" right={`${rows.length} shown`}>
-        <div className="row" style={{ marginBottom: 12 }}>
-          <input style={{ maxWidth: 280 }} placeholder="Customer name or invoice no." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search sales" />
-          <div className="seg" role="group" aria-label="Filter">
-            {['All', 'Open', 'Overdue', 'Due soon', 'Paid'].map((x) => <button key={x} className={st === x ? 'on' : ''} onClick={() => setSt(x)}>{x}</button>)}
+      <Card title="Search and follow up">
+        <div className="find">
+          <input type="search" placeholder="Search by customer name or invoice no." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search sales" />
+          <div className="chips" role="group" aria-label="Filter by status">
+            {FILTERS.map(([k]) => <button key={k} type="button" className={st === k ? 'on' : ''} aria-pressed={st === k} onClick={() => setSt(k)}>{k} <span className="n">{counts[k]}</span></button>)}
           </div>
         </div>
-        <div className="cols2" style={{ marginBottom: 14 }}>
-          <KV rows={[['Matching invoices found', t.count], ['Total invoice amount', money(t.amount)], ['Total already received', money(t.paid)], ['Total still pending', money(t.pending), t.pending ? 'warnc' : '']]} />
-          <KV rows={[['Pending invoices', t.pendingCount], ['Overdue amount', money(t.overdue), t.overdue ? 'bad' : ''], ['Earliest pending due date', t.earliest ? shortDate(t.earliest) : 'None']]} />
+        <div className="tiles" style={{ marginTop: 14 }}>
+          <Tile small label="Still to collect" value={money(t.pending)} sub={`${t.pendingCount} invoice(s)`} subClass={t.pending ? 'warnc' : ''} />
+          <Tile small label="Overdue" value={money(t.overdue)} sub={t.overdue ? 'Follow up now' : 'Nothing overdue'} subClass={t.overdue ? 'bad' : 'ok'} />
+          <Tile small label="Earliest due date" value={t.earliest ? shortDate(t.earliest) : 'None'} />
+          <Tile small label="Received so far" value={money(t.paid)} sub={`Of ${money(t.amount)} invoiced`} />
         </div>
-        <SalesTable rows={rows.slice(0, 80)} canEdit />
+        <div className="muted small" style={{ margin: '12px 0 6px' }}>Showing {rows.length} of {all.length} invoices</div>
+        <SalesTable rows={rows.slice(0, 80)} canEdit empty={emptyText} />
       </Card>
     </>
   )
