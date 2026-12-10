@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions, allocateOldestFirst, nextInvoiceNo } from '../lib/data'
 import { invoicesView, searchTotals } from '../lib/calc'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
@@ -14,17 +14,33 @@ export function SaleForm({ s, fixedDate = false, onSaved }) {
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
   const amount = parseFloat(f.amount) || 0
   const discount = parseFloat(f.discount) || 0
-  const received = f.received === '' ? (f.type === 'Credit' ? 0 : round2(amount - discount)) : parseFloat(f.received) || 0
+  // "Received now" fills itself with amount minus discount until someone types in it.
+  const due = Math.max(round2(amount - discount), 0)
+  const auto = f.received === ''
+  const received = auto ? (f.type === 'Credit' ? 0 : due) : parseFloat(f.received) || 0
+  const shownReceived = auto ? (f.type === 'Credit' || !amount ? '' : String(due)) : f.received
+  const [ask, setAsk] = useState(null) // credit dialog: { customer, terms }
   const chooseType = (type) => setF((p) => ({ ...p, type, mode: type === 'POS' ? 'Bank' : 'Cash', terms: type === 'Credit' ? p.terms || '30' : '', customer: type === 'Credit' && p.customer === 'Walk-in' ? '' : type !== 'Credit' ? 'Walk-in' : p.customer }))
+
+  const save = async (over = {}) => {
+    const v = { type: f.type, customer: f.customer, terms: f.terms, ...over }
+    const no = f.no.trim() || nextInvoiceNo(s)
+    const rec = v.type === 'Credit' && auto ? 0 : received
+    const r = await actions.addSale({ date: f.date, no, customer: v.customer, type: v.type, amount, terms: v.terms, received: rec, mode: f.mode, remarks: f.remarks, discount, method: v.type === 'POS' ? 'POS' : f.mode === 'Bank' ? f.method : null })
+    if (res(r, `Sale ${no} saved. ${rec > 0 ? `${money(rec)} went into the ${f.mode === 'Bank' ? 'bank' : 'till'}.` : 'Nothing received yet.'}${v.type === 'Credit' && rec < due ? ` ${money(round2(due - rec))} is owed by ${v.customer}.` : ''}`)) {
+      setF({ ...blank(), no: String(parseInt(no, 10) + 1), date: f.date })
+      setAsk(null)
+      onSaved?.()
+    }
+  }
 
   const submit = async (e) => {
     e.preventDefault()
-    const no = f.no.trim() || nextInvoiceNo(s)
-    const r = await actions.addSale({ date: f.date, no, customer: f.customer, type: f.type, amount, terms: f.terms, received, mode: f.mode, remarks: f.remarks, discount, method: f.type === 'POS' ? 'POS' : f.mode === 'Bank' ? f.method : null })
-    if (res(r, `Sale ${no} saved. ${received > 0 ? `${money(received)} went into the ${f.mode === 'Bank' ? 'bank' : 'till'}.` : 'Nothing received yet.'}`)) {
-      setF({ ...blank(), no: String(parseInt(no, 10) + 1), date: f.date })
-      onSaved?.()
+    if (f.type !== 'Credit') {
+      if (received > due + 0.005) { res({ error: `Received ${money(received)} is more than the amount after discount (${money(due)}).` }); return }
+      if (received < due - 0.005) { setAsk({ customer: f.customer === 'Walk-in' ? '' : f.customer, terms: f.terms || '30' }); return }
     }
+    await save()
   }
 
   return (
@@ -45,7 +61,7 @@ export function SaleForm({ s, fixedDate = false, onSaved }) {
           <Field label="Amount (AED)" id="sf-amt"><input id="sf-amt" inputMode="decimal" placeholder="0.00" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
           {f.type === 'Credit' && <Field label="Credit terms (days)" id="sf-terms"><input id="sf-terms" inputMode="numeric" value={f.terms} onChange={(e) => set('terms', e.target.value)} /></Field>}
           <Field label="Discount given" id="sf-disc"><input id="sf-disc" inputMode="decimal" placeholder="0.00" value={f.discount} onChange={(e) => set('discount', e.target.value)} /></Field>
-          <Field label="Received now" id="sf-rec"><input id="sf-rec" inputMode="decimal" placeholder={f.type === 'Credit' ? '0.00' : 'Rest of the amount'} value={f.received} onChange={(e) => set('received', e.target.value)} /></Field>
+          <Field label="Received now" id="sf-rec"><input id="sf-rec" inputMode="decimal" placeholder={f.type === 'Credit' ? '0.00' : 'Fills in by itself'} value={shownReceived} onChange={(e) => set('received', e.target.value)} /></Field>
           <Field label="Paid by" id="sf-mode">
             <select id="sf-mode" value={f.mode} onChange={(e) => set('mode', e.target.value)}><option>Cash</option><option>Bank</option></select>
           </Field>
@@ -59,7 +75,36 @@ export function SaleForm({ s, fixedDate = false, onSaved }) {
           <button className="btn primary" type="submit">Save sale</button>
         </div>
       </form>
+      {ask && <CreditDialog ask={ask} setAsk={setAsk} due={due} received={received} onConfirm={() => save({ type: 'Credit', customer: ask.customer.trim(), terms: ask.terms })} />}
     </Card>
+  )
+}
+
+function CreditDialog({ ask, setAsk, due, received, onConfirm }) {
+  const first = useRef(null)
+  useEffect(() => {
+    first.current?.focus()
+    const k = (e) => { if (e.key === 'Escape') setAsk(null) }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [])
+  const left = round2(due - received)
+  const ok = ask.customer.trim() && ask.customer.trim().toLowerCase() !== 'walk-in' && parseInt(ask.terms, 10) >= 0
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) setAsk(null) }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="cd-title">
+        <h2 id="cd-title">This sale has to go in as Credit</h2>
+        <p>The customer pays <b>{money(received)}</b> of <b>{money(due)}</b>, so <b>{money(left)}</b> is still owed. A part payment is recorded as a Credit sale, so the balance is carried forward and shows up when it is due.</p>
+        <div className="fgrid">
+          <Field label="Customer name (who owes it)" id="cd-c"><input id="cd-c" ref={first} value={ask.customer} onChange={(e) => setAsk({ ...ask, customer: e.target.value })} /></Field>
+          <Field label="Credit terms (days)" id="cd-t"><input id="cd-t" inputMode="numeric" value={ask.terms} onChange={(e) => setAsk({ ...ask, terms: e.target.value })} /></Field>
+        </div>
+        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
+          <button type="button" className="btn" onClick={() => setAsk(null)}>Go back and change the amount</button>
+          <button type="button" className="btn primary" disabled={!ok} onClick={onConfirm}>Record as Credit</button>
+        </div>
+      </div>
+    </div>
   )
 }
 

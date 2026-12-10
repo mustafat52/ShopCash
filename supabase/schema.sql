@@ -318,8 +318,8 @@ begin
     'nextInvoiceNo', (select coalesce(max(no::bigint) + 1, 1) from public.invoices where no ~ '^[0-9]{1,15}$'),
     'customers', coalesce((select jsonb_agg(distinct customer) from public.invoices), '[]'::jsonb),
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'no', no, 'date', date, 'customer', customer, 'type', type,
-                  'amount', amount, 'terms', terms, 'paid', paid) order by id desc)
-                from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, (b.paid + b.discount) as paid from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t) q), '[]'::jsonb),
+                  'amount', amount, 'terms', terms, 'paid', paid, 'discount', discount, 'remarks', remarks) order by id desc)
+                from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t) q), '[]'::jsonb),
     'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'reason', reason) from public.closed_days where date = v_t)
   );
 end $$;
