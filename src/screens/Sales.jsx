@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions, allocateOldestFirst, nextInvoiceNo } from '../lib/data'
-import { invoicesView, searchTotals } from '../lib/calc'
+import { invoicesView, searchTotals, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
 import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty } from '../components'
 
@@ -126,7 +126,78 @@ export function DiscountCell({ kind, item }) {
   )
 }
 
-export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false }) {
+/** One invoice in full: details, the payments received against it, and (while money is still owed) receive a payment or give a discount. */
+export function InvoicePanel({ s, id, onClose }) {
+  const res = useResult()
+  const inv = invoicesView(s).find((i) => i.id === id)
+  const today = todayStr()
+  const [f, setF] = useState({ amount: '', date: today, mode: 'Cash', method: 'Transfer' })
+  const first = useRef(null)
+  useEffect(() => {
+    first.current?.focus()
+    const k = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [])
+  if (!inv) return null
+  const payments = s.movements
+    .map((m) => ({ m, a: (m.alloc || []).filter((x) => x.type === 'invoice' && x.id === inv.id).reduce((t, x) => t + x.amount, 0) }))
+    .filter((x) => x.a > 0)
+    .sort((x, y) => (x.m.date < y.m.date ? -1 : x.m.date > y.m.date ? 1 : x.m.id - y.m.id))
+  const owed = inv.balance > 0.005
+  const amt = parseFloat(f.amount) || 0
+  const tooMuch = amt > inv.balance + 0.005
+  const save = async (e) => {
+    e.preventDefault()
+    const r = await actions.receivePaymentManual({ date: f.date, customer: inv.customer, mode: f.mode, method: f.mode === 'Bank' ? f.method : null, lines: [{ id: inv.id, amount: amt }] })
+    if (res(r, `Payment of ${money(amt)} recorded against invoice ${inv.no}.`)) setF({ ...f, amount: '' })
+  }
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal wide" role="dialog" aria-modal="true" aria-labelledby="ip-title">
+        <div className="row between" style={{ alignItems: 'flex-start' }}>
+          <div><h2 id="ip-title" style={{ margin: 0 }}>Invoice {inv.no}, {inv.customer}</h2><div className="muted small">{shortDate(inv.date)} · {inv.type}{inv.type === 'Credit' ? `, ${inv.terms} days` : ''}</div></div>
+          <div className="row"><StatusPill status={inv.status} /><button type="button" className="btn sm" ref={first} onClick={onClose}>Close</button></div>
+        </div>
+
+        <div className="invcard" style={{ marginTop: 14 }}>
+          <div><span className="muted small">Invoice amount</span><b>{money(inv.amount)}</b></div>
+          <div><span className="muted small">Received</span><b>{money(inv.paid)}</b></div>
+          <div><span className="muted small">Discount</span><b><DiscountCell kind="invoice" item={inv} /></b></div>
+          <div><span className="muted small">Still owed, due {shortDate(inv.due)}</span><b className={owed ? 'warnc' : 'ok'}>{owed ? money(inv.balance) : 'Paid in full'}</b></div>
+          {inv.remarks && <div style={{ gridColumn: '1 / -1' }}><span className="muted small">Remarks</span>{inv.remarks}</div>}
+        </div>
+
+        <h3 style={{ margin: '16px 0 6px', fontSize: 14 }}>Payments received</h3>
+        {payments.length ? (
+          <div className="tw"><table>
+            <thead><tr><th>Date</th><th>Into</th><th>By</th><th>Note</th><th className="num">Amount</th></tr></thead>
+            <tbody>{payments.map(({ m, a }) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{nameOf(m.to)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td>{m.by}</td><td className="muted">{m.note}</td><td className="num">{money(a)}</td></tr>)}</tbody>
+          </table></div>
+        ) : <div className="muted">Nothing received yet.</div>}
+
+        {owed ? (
+          <form className="stack" onSubmit={save} style={{ marginTop: 16 }}>
+            <h3 style={{ margin: 0, fontSize: 14 }}>Receive a payment on this invoice</h3>
+            <div className="fgrid">
+              <Field label="Amount (AED)" id="ip-a"><input id="ip-a" inputMode="decimal" placeholder={`Up to ${money(inv.balance)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+              <Field label="Date" id="ip-d"><input id="ip-d" type="date" max={today} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+              <Field label="Received into" id="ip-m"><select id="ip-m" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="Cash">Shop till</option><option value="Bank">Bank</option></select></Field>
+              {f.mode === 'Bank' && <Field label="Bank method" id="ip-x"><select id="ip-x" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
+            </div>
+            {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(inv.balance)} that is owed.</span></div>}
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn" onClick={() => setF({ ...f, amount: String(inv.balance) })}>Fill the full balance</button>
+              <button type="submit" className="btn primary" disabled={!(amt > 0) || tooMuch}>Save payment</button>
+            </div>
+          </form>
+        ) : <div className="callout" style={{ marginTop: 16 }}><span>This invoice is settled, so it is locked. Amounts and discounts on a paid invoice cannot be changed.</span></div>}
+      </div>
+    </div>
+  )
+}
+
+export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false, onOpen }) {
   if (!rows.length) return <Empty>{empty}</Empty>
   return (
     <div className="tw">
@@ -135,7 +206,7 @@ export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false }) {
         <tbody>
           {rows.map((i) => (
             <tr key={i.id}>
-              <td>{shortDate(i.date)}</td><td>{i.no}</td><td>{i.customer}</td>
+              <td>{shortDate(i.date)}</td><td>{onOpen ? <button type="button" className="linkbtn invno" onClick={() => onOpen(i.id)} aria-label={`Open invoice ${i.no}`}>{i.no}</button> : i.no}</td><td>{i.customer}</td>
               <td>{i.type}{i.type === 'Credit' ? `, ${i.terms}d` : ''}</td>
               <td className="num">{money(i.amount)}</td><td className="num">{money(i.paid)}</td>
               <td className="num">{canEdit ? <DiscountCell kind="invoice" item={i} /> : i.discount ? money(i.discount) : ''}</td>
@@ -229,6 +300,7 @@ export default function Sales({ s }) {
   const all = useMemo(() => invoicesView(s), [s])
   const [q, setQ] = useState('')
   const [st, setSt] = useState('All')
+  const [openId, setOpenId] = useState(null)
   const match = (i) => !q || `${i.customer} ${i.no}`.toLowerCase().includes(q.trim().toLowerCase())
   const byQuery = all.filter(match)
   const FILTERS = [['All', () => true], ['Open', (i) => i.balance > 0.005], ['Overdue', (i) => i.status === 'Overdue'], ['Due soon', (i) => i.status === 'Due soon'], ['Paid', (i) => i.balance <= 0.005]]
@@ -255,8 +327,9 @@ export default function Sales({ s }) {
           <Tile small label="Received so far" value={money(t.paid)} sub={`Of ${money(t.amount)} invoiced`} />
         </div>
         <div className="muted small" style={{ margin: '12px 0 6px' }}>Showing {rows.length} of {all.length} invoices</div>
-        <SalesTable rows={rows.slice(0, 80)} canEdit empty={emptyText} />
+        <SalesTable rows={rows.slice(0, 80)} canEdit empty={emptyText} onOpen={setOpenId} />
       </Card>
+      {openId != null && <InvoicePanel s={s} id={openId} onClose={() => setOpenId(null)} />}
     </>
   )
 }
