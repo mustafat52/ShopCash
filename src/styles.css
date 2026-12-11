@@ -143,3 +143,10 @@ tr.total td { font-weight: 700; border-top: 2px solid var(--ink); border-bottom:
 .invcard { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 20px; padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--ink); border-radius: 10px; background: var(--surface); }
 .invcard > div { display: flex; flex-direction: column; gap: 2px; }
 .invcard b { font-size: 17px; }
+
+/* grouped menu */
+.side nav { display: flex; flex-direction: column; gap: 14px; }
+.navgroup { display: flex; flex-direction: column; gap: 2px; }
+.navhead { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8fa0ae; padding: 0 10px 4px; font-weight: 600; }
+.side nav a { padding: 8px 10px; min-height: 36px; }
+@media (max-width: 760px) { .side nav { flex-direction: row; flex-wrap: wrap; gap: 4px; } .navgroup { flex-direction: row; flex-wrap: wrap; } .navhead { display: none; } }

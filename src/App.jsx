@@ -19,7 +19,13 @@ import Actions from './screens/Actions'
 import Planning from './screens/Planning'
 import { usePwa, OfflineBar, InstallHint } from './pwa'
 
-const NAV = [['dashboard', 'Dashboard'], ['actions', 'Action items'], ['custody', 'Cash with owners'], ['sales', 'Sales'], ['purchases', 'Purchases'], ['expenses', 'Expenses'], ['bank', 'Bank'], ['daily', 'Daily cash flow'], ['dayclose', 'Close the day'], ['partners', 'Partner withdrawals'], ['loans', 'Loans'], ['reports', 'Reports'], ['planning', 'Planning'], ['setup', 'Setup']]
+const GROUPS = [
+  { title: '', items: [['dashboard', 'Dashboard'], ['actions', 'Action items']] },
+  { title: 'Daily work', items: [['sales', 'Sales'], ['purchases', 'Purchases'], ['expenses', 'Expenses'], ['custody', 'Cash with owners'], ['dayclose', 'Close the day']] },
+  { title: 'Money', items: [['bank', 'Bank'], ['daily', 'Daily cash flow'], ['loans', 'Loans'], ['partners', 'Partner withdrawals']] },
+  { title: 'Review', items: [['reports', 'Reports'], ['planning', 'Planning']] },
+  { title: 'Settings', items: [['setup', 'Setup']] },
+]
 const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, partners: Partners, loans: Loans, reports: Reports, planning: Planning, setup: Setup }
 
 const useWide = () => {
@@ -105,7 +111,14 @@ export default function App() {
     <div className="app">
       <aside className="side">
         <div className="brand">Shop Cash</div>
-        {NAV.map(([k, l]) => <a key={k} href={'#/' + k} className={route === k || (k === 'dashboard' && !SCREENS[route]) ? 'on' : ''}>{l}</a>)}
+        <nav aria-label="Main menu">
+          {GROUPS.map((g) => (
+            <div className="navgroup" key={g.title || 'top'}>
+              {g.title && <div className="navhead">{g.title}</div>}
+              {g.items.map(([k, l]) => <a key={k} href={'#/' + k} aria-current={route === k || (k === 'dashboard' && !SCREENS[route]) ? 'page' : undefined} className={route === k || (k === 'dashboard' && !SCREENS[route]) ? 'on' : ''}>{l}</a>)}
+            </div>
+          ))}
+        </nav>
         <div className="foot">
           <span>{s.user.name}</span>
           <button onClick={() => setPreview(true)}>Preview phone view</button>
