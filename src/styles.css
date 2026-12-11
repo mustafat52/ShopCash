@@ -147,6 +147,7 @@ tr.total td { font-weight: 700; border-top: 2px solid var(--ink); border-bottom:
 /* grouped menu */
 .side nav { display: flex; flex-direction: column; gap: 14px; }
 .navgroup { display: flex; flex-direction: column; gap: 2px; }
-.navhead { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8fa0ae; padding: 0 10px 4px; font-weight: 600; }
-.side nav a { padding: 8px 10px; min-height: 36px; }
+.navgroup + .navgroup { border-top: 1px solid #2c3b49; padding-top: 14px; }
+.navhead { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #5eead4; background: rgba(94, 234, 212, .10); border-left: 3px solid #2dd4bf; border-radius: 0 6px 6px 0; padding: 5px 10px; margin: 0 0 6px; font-weight: 700; }
+.side nav a { padding: 8px 10px 8px 16px; min-height: 36px; }
 @media (max-width: 760px) { .side nav { flex-direction: row; flex-wrap: wrap; gap: 4px; } .navgroup { flex-direction: row; flex-wrap: wrap; } .navhead { display: none; } }
