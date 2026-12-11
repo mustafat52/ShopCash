@@ -108,15 +108,20 @@ function CreditDialog({ ask, setAsk, due, received, onConfirm }) {
   )
 }
 
+/** A discount is for settling what is still owed. Once an item is fully paid it is shown as plain text and cannot be changed. */
 export function DiscountCell({ kind, item }) {
   const res = useResult()
   const [edit, setEdit] = useState(false)
   const [v, setV] = useState('')
-  if (!edit) return <span>{item.discount ? money(item.discount) : ''} <button className="linkbtn" onClick={() => { setV(item.discount || ''); setEdit(true) }}>{item.discount ? 'Change' : 'Add'}</button></span>
+  const current = item.discount || 0
+  const text = current ? money(current) : ''
+  if (item.balance <= 0.005) return <span>{text}</span>
+  if (!edit) return <span>{text} <button className="linkbtn" onClick={() => { setV(current || ''); setEdit(true) }}>{current ? 'Give more' : 'Give discount'}</button></span>
   return (
     <span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-      <input style={{ width: 90 }} inputMode="decimal" aria-label="Discount amount" value={v} onChange={(e) => setV(e.target.value)} />
+      <input style={{ width: 90 }} inputMode="decimal" autoFocus aria-label="Total discount for this item" placeholder={`Up to ${money(round2(current + item.balance))}`} value={v} onChange={(e) => setV(e.target.value)} />
       <button className="btn sm" onClick={async () => { if (res(await actions.setDiscount({ kind, id: item.id, amount: parseFloat(v) || 0 }), 'Discount saved.')) setEdit(false) }}>Save</button>
+      <button className="btn sm" onClick={() => setEdit(false)}>Cancel</button>
     </span>
   )
 }
