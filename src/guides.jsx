@@ -77,15 +77,14 @@ const KEY = (id) => 'guide:' + id
 const read = (k) => { try { return localStorage.getItem(k) } catch { return null } }
 const write = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch { /* storage may be blocked */ } }
 
-/** A small, hideable "about this page" box. Open by default, remembers what each person hid. */
+/** A small "about this page" box. Closed by default; remembers which pages each person opened. */
 export default function PageGuide({ id }) {
   const g = GUIDES[id]
-  const [hidden, setHidden] = useState(() => read(KEY(id)) === 'hidden' || read('guide:all') === 'hidden')
+  const [open, setOpen] = useState(() => read(KEY(id)) === 'open')
   if (!g) return null
-  const hide = () => { write(KEY(id), 'hidden'); setHidden(true) }
-  const show = () => { write(KEY(id), null); write('guide:all', null); setHidden(false) }
-  const hideAll = () => { write('guide:all', 'hidden'); setHidden(true) }
-  if (hidden) return <div className="pguide mini" data-noprint><button type="button" className="gbtn" onClick={show} aria-label="Show the guide for this page"><span className="gq">?</span> Page guide</button></div>
+  const hide = () => { write(KEY(id), null); setOpen(false) }
+  const show = () => { write(KEY(id), 'open'); setOpen(true) }
+  if (!open) return <div className="pguide mini" data-noprint><button type="button" className="gbtn" onClick={show} aria-label="Show the guide for this page"><span className="gq">?</span> Page guide</button></div>
   return (
     <aside className="pguide" aria-label="Guide to this page" data-noprint>
       <div className="ghead"><span className="gq">?</span><b>About this page</b>
@@ -94,7 +93,6 @@ export default function PageGuide({ id }) {
       <p className="gwhat">{g.what}</p>
       {g.steps && <ul>{g.steps.map((x) => <li key={x}>{x}</li>)}</ul>}
       {g.note && <p className="gnote">{g.note}</p>}
-      <div className="gfoot"><button type="button" className="linkbtn" onClick={hideAll}>Hide the guide on every page</button><span className="muted"> You can bring it back with the "? Page guide" button.</span></div>
     </aside>
   )
 }
