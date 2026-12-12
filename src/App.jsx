@@ -18,6 +18,7 @@ import Daily from './screens/Daily'
 import Actions from './screens/Actions'
 import Planning from './screens/Planning'
 import { usePwa, OfflineBar, InstallHint } from './pwa'
+import PageGuide from './guides'
 
 const GROUPS = [
   { title: '', items: [['dashboard', 'Dashboard'], ['actions', 'Action items']] },
@@ -93,7 +94,7 @@ export default function App() {
     <div className="app">
       <aside className="side"><div className="brand">Shop Cash</div><a className="on" href="#/">Sales register</a>
         <div className="foot"><span>{s.user.name}</span>{logout}</div></aside>
-      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><Accountant s={s} /></main>
+      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><PageGuide id="accountant" /><Accountant s={s} /></main>
     </div>
   )
 
@@ -125,7 +126,7 @@ export default function App() {
           {logout}
         </div>
       </aside>
-      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><Screen s={s} go={go} /></main>
+      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><PageGuide key={SCREENS[route] ? route : 'dashboard'} id={SCREENS[route] ? route : 'dashboard'} /><Screen s={s} go={go} /></main>
     </div>
   )
 }

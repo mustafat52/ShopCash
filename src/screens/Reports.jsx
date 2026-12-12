@@ -9,6 +9,37 @@ const Range = ({ from, to, setFrom, setTo }) => (
   <div className="row"><input type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} /><input type="date" aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} /></div>
 )
 
+
+const pct = (v, max) => (max > 0 ? Math.max(0, Math.min(100, (Math.abs(v) / max) * 100)) : 0)
+
+/** One label, a proportional bar and the figure. */
+const BarRow = ({ label, value, max, tone = 'cash', strong, muted }) => (
+  <div className={`brow ${strong ? 'strong' : ''} ${muted ? 'sub' : ''}`}>
+    <span className="bl">{label}</span>
+    <span className="btrack"><span className={`bfill ${tone}`} style={{ width: pct(value, max) + '%' }} /></span>
+    <b className="num bv">{money(value)}</b>
+  </div>
+)
+
+/** A single bar split into coloured parts, with a legend underneath. */
+const Stack = ({ parts }) => {
+  const total = parts.reduce((a, p) => a + Math.max(0, p.v), 0)
+  return (
+    <div className="stack">
+      <div className="strack" role="img" aria-label={parts.map((p) => `${p.l} ${money(p.v)}`).join(', ')}>
+        {total > 0 && parts.filter((p) => p.v > 0).map((p) => <span key={p.l} className={`sfill ${p.tone}`} style={{ width: (p.v / total) * 100 + '%' }} />)}
+      </div>
+      <div className="slegend">{parts.map((p) => <span key={p.l}><i className={`dot ${p.tone}`} />{p.l} <b className="num">{money(p.v)}</b></span>)}</div>
+    </div>
+  )
+}
+
+const Delta = ({ from, to }) => {
+  const d = round2(to - from)
+  if (Math.abs(d) < 0.005) return <span className="delta flat">No change</span>
+  return <span className={`delta ${d > 0 ? 'up' : 'down'}`}>{d > 0 ? '▲' : '▼'} {money(Math.abs(d))}</span>
+}
+
 function Summary({ s, from, to }) {
   const inRange = (d) => d >= from && d <= to
   const inv = invoicesView(s), bil = billsView(s)
@@ -21,14 +52,52 @@ function Summary({ s, from, to }) {
   const gross = round2(sales - purchases)
   const net = round2(gross - exTotal)
   const owed = owedSummary(s)
+  const maxPl = Math.max(sales, purchases, exTotal, 1)
+  const maxEx = Math.max(...ex.map((x) => x.v), otherEx, 1)
+  const margin = sales > 0 ? Math.round((net / sales) * 100) : null
   return (
     <>
-      <Card title="Profit and loss" right="Sales and purchases by invoice date; expenses by payment date, bank charges included">
-        <KV rows={[['Sales', money(sales)], ['  of which cash and card', money(cashSales)], ['  of which credit', money(round2(sales - cashSales))], ['Purchases', money(purchases)], ['Gross margin', money(gross)], ...ex.map((x) => ['Expenses, ' + x.c, money(x.v)]), ...(otherEx ? [['Expenses, other', money(otherEx)]] : []), ['Total expenses', money(exTotal)], ['Net result', money(net), net < 0 ? 'bad' : 'ok']]} />
-      </Card>
+      <div className="tiles">
+        <Tile kind="cash" label="Sales" value={money(sales)} sub={`${money(cashSales)} cash and card, ${money(round2(sales - cashSales))} credit`} />
+        <Tile kind="bank" label="Purchases" value={money(purchases)} />
+        <Tile label="Gross margin" value={money(gross)} sub={sales > 0 ? `${Math.round((gross / sales) * 100)}% of sales` : ''} subClass={gross < 0 ? 'bad' : ''} />
+        <Tile kind={net < 0 ? 'neg' : 'pos'} label="Net result" value={money(net)} sub={margin === null ? '' : `${margin}% of sales`} subClass={net < 0 ? 'bad' : ''} />
+      </div>
       <div className="cols2">
-        <Card title="Cash position today"><KV rows={[['Shop till', money(balance(s, 'till'))], ['Yusuf', money(balance(s, 'ownerA'))], ['Hunaid', money(balance(s, 'ownerB'))], ['Cash in hand', money(cashInHand(s))], ['Bank', money(balance(s, 'bank'))], ['Total money', money(round2(cashInHand(s) + balance(s, 'bank')))]]} /></Card>
-        <Card title="Receivables and payables today"><KV rows={[['Customers owe us', money(owed.receivable)], ['  of which overdue', money(owed.recOverdue)], ['We owe suppliers', money(owed.payable)], ['  of which overdue', money(owed.payOverdue)], ['Net', money(round2(owed.receivable - owed.payable))]]} /></Card>
+        <Card title="Profit and loss" right="Sales and purchases by invoice date, expenses by payment date, bank charges included">
+          <div className="pl">
+            <BarRow label="Sales" value={sales} max={maxPl} tone="cash" strong />
+            <BarRow label="Cash and card" value={cashSales} max={maxPl} tone="cash" muted />
+            <BarRow label="Credit" value={round2(sales - cashSales)} max={maxPl} tone="cash" muted />
+            <BarRow label="Purchases" value={purchases} max={maxPl} tone="bank" strong />
+            <div className="plsum"><span>Gross margin</span><b className={`num ${gross < 0 ? 'bad' : ''}`}>{money(gross)}</b></div>
+            <BarRow label="Total expenses" value={exTotal} max={maxPl} tone="warn" strong />
+            <div className="plsum total"><span>Net result</span><b className={`num ${net < 0 ? 'bad' : 'ok'}`}>{money(net)}</b></div>
+          </div>
+        </Card>
+        <Card title="Expenses by type" right={money(exTotal)}>
+          {exTotal === 0 ? <div className="muted">No expenses in this period.</div> : (
+            <div className="pl">
+              {ex.filter((x) => x.v > 0).map((x) => <BarRow key={x.c} label={x.c} value={x.v} max={maxEx} tone="warn" />)}
+              {otherEx > 0 && <BarRow label="Other" value={otherEx} max={maxEx} tone="warn" />}
+            </div>
+          )}
+        </Card>
+      </div>
+      <div className="cols2">
+        <Card title="Cash position today" right={money(round2(cashInHand(s) + balance(s, 'bank')))}>
+          <Stack parts={[{ l: 'Shop till', v: balance(s, 'till'), tone: 'cash' }, { l: 'Yusuf', v: balance(s, 'ownerA'), tone: 'warn' }, { l: 'Hunaid', v: balance(s, 'ownerB'), tone: 'amber' }, { l: 'Bank', v: balance(s, 'bank'), tone: 'bank' }]} />
+          <KV rows={[['Cash in hand', money(cashInHand(s))], ['Bank', money(balance(s, 'bank'))], ['Total money', money(round2(cashInHand(s) + balance(s, 'bank')))]]} />
+        </Card>
+        <Card title="Receivables and payables today">
+          <div className="pl">
+            <BarRow label="Customers owe us" value={owed.receivable} max={Math.max(owed.receivable, owed.payable, 1)} tone="cash" strong />
+            <BarRow label="Overdue" value={owed.recOverdue} max={Math.max(owed.receivable, owed.payable, 1)} tone="bad" muted />
+            <BarRow label="We owe suppliers" value={owed.payable} max={Math.max(owed.receivable, owed.payable, 1)} tone="bank" strong />
+            <BarRow label="Overdue" value={owed.payOverdue} max={Math.max(owed.receivable, owed.payable, 1)} tone="bad" muted />
+            <div className="plsum total"><span>Net</span><b className="num">{money(round2(owed.receivable - owed.payable))}</b></div>
+          </div>
+        </Card>
       </div>
       <div className="row" style={{ justifyContent: 'flex-end' }} data-noprint><button className="btn" onClick={() => window.print()}>Print this report</button></div>
     </>
@@ -38,16 +107,20 @@ function Summary({ s, from, to }) {
 function Period({ s, from, to }) {
   const b = periodBreakdown(s, from, to)
   const [open, setOpen] = useState(false)
+  const mi = Math.max(b.totalCashIn, b.totalCashOut, 1)
+  const mx = Math.max(...b.expenses.map((e) => e.total), 1)
   return (
     <>
       <div className="tiles">
-        <Tile label="Cash at start" value={money(b.open.cash)} /><Tile label="Cash at end" value={money(b.close.cash)} sub={`${money(b.totalCashIn)} in, ${money(b.totalCashOut)} out`} />
-        <Tile kind="bank" label="Bank at start" value={money(b.open.bank)} /><Tile kind="bank" label="Bank at end" value={money(b.close.bank)} />
+        <Tile kind="cash" label="Cash at end" value={money(b.close.cash)} sub={<><Delta from={b.open.cash} to={b.close.cash} /> since {money(b.open.cash)} at start</>} />
+        <Tile kind="bank" label="Bank at end" value={money(b.close.bank)} sub={<><Delta from={b.open.bank} to={b.close.bank} /> since {money(b.open.bank)} at start</>} />
+        <Tile label="Cash in" value={money(b.totalCashIn)} />
+        <Tile label="Cash out" value={money(b.totalCashOut)} />
       </div>
       <div className="cols2">
-        <Card title="Cash in" right={money(b.totalCashIn)}><KV rows={b.cashIn.map((g) => [g.label, money(g.total)])} /></Card>
-        <Card title="Cash out" right={money(b.totalCashOut)}><KV rows={b.cashOut.map((g) => [g.label, money(g.total)])} /></Card>
-        <Card title="Expenses by type"><KV rows={b.expenses.map((e) => [e.label, money(e.total)])} /></Card>
+        <Card title="Cash in" right={money(b.totalCashIn)}><div className="pl">{b.cashIn.map((g) => <BarRow key={g.label} label={g.label} value={g.total} max={mi} tone="cash" />)}</div></Card>
+        <Card title="Cash out" right={money(b.totalCashOut)}><div className="pl">{b.cashOut.map((g) => <BarRow key={g.label} label={g.label} value={g.total} max={mi} tone="warn" />)}</div></Card>
+        <Card title="Expenses by type"><div className="pl">{b.expenses.map((e) => <BarRow key={e.label} label={e.label} value={e.total} max={mx} tone="warn" />)}</div></Card>
         <Card title="Bank by type"><div className="tw"><table><thead><tr><th>Type</th><th className="num">In</th><th className="num">Out</th></tr></thead><tbody>{b.bank.map((g) => <tr key={g.label}><td>{g.label}</td><td className="num">{money(g.inn)}</td><td className="num">{money(g.out)}</td></tr>)}</tbody></table></div></Card>
       </div>
       <button className="linkbtn" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} the day-by-day rows</button>
@@ -62,15 +135,26 @@ function Ageing({ s }) {
   const [bk, setBk] = useState('')
   const ai = aging(inv), ab = aging(bil)
   const list = (rows, who) => rows.filter((x) => !bk || x.bucket === bk).sort((a, b) => (a.due < b.due ? -1 : 1))
+  const totI = round2(Object.values(ai).reduce((x, y) => x + y, 0)), totB = round2(Object.values(ab).reduce((x, y) => x + y, 0))
+  const tones = ['cash', 'amber', 'warn', 'bad', 'dark']
+  const mxB = Math.max(...BUCKETS.map((k) => Math.max(ai[k], ab[k])), 1)
+  const Who = ({ title, data, total }) => (
+    <Card title={title} right={money(total)}>
+      <div className="pl">{BUCKETS.map((k, i) => (
+        <button key={k} className={`brow btn-row ${bk === k ? 'on' : ''}`} onClick={() => setBk(bk === k ? '' : k)} aria-pressed={bk === k}>
+          <span className="bl">{k}</span><span className="btrack"><span className={`bfill ${tones[i]}`} style={{ width: pct(data[k], mxB) + '%' }} /></span><b className="num bv">{money(data[k])}</b>
+        </button>))}</div>
+    </Card>
+  )
   return (
     <>
-      <Card title="Ageing, what is owed by age" right="Pick a column to list what is in it">
-        <div className="tw"><table><thead><tr><th></th>{BUCKETS.map((b) => <th key={b} className="num"><button className={`linkbtn ${bk === b ? 'on' : ''}`} onClick={() => setBk(bk === b ? '' : b)}>{b}</button></th>)}<th className="num">Total</th></tr></thead>
-          <tbody><tr><td>Customers owe us</td>{BUCKETS.map((b) => <td key={b} className="num">{money(ai[b])}</td>)}<td className="num"><b>{money(round2(Object.values(ai).reduce((a, x) => a + x, 0)))}</b></td></tr>
-            <tr><td>We owe suppliers</td>{BUCKETS.map((b) => <td key={b} className="num">{money(ab[b])}</td>)}<td className="num"><b>{money(round2(Object.values(ab).reduce((a, x) => a + x, 0)))}</b></td></tr></tbody></table></div>
-      </Card>
-      <Card title={`Customer invoices${bk ? ', ' + bk : ''}`}><div className="tw"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(inv).map((x) => <tr key={x.id}><td>{x.no}</td><td>{x.customer}</td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td>{x.bucket}</td></tr>)}</tbody></table></div></Card>
-      <Card title={`Supplier bills${bk ? ', ' + bk : ''}`}><div className="tw"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(bil).map((x) => <tr key={x.id}><td>{x.no}</td><td>{x.supplier}</td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td>{x.bucket}</td></tr>)}</tbody></table></div></Card>
+      <div className="cols2">
+        <Who title="Customers owe us" data={ai} total={totI} />
+        <Who title="We owe suppliers" data={ab} total={totB} />
+      </div>
+      <div className="muted" style={{ fontSize: 13 }}>{bk ? <>Showing <b>{bk}</b>. <button className="linkbtn" onClick={() => setBk('')}>Show all ages</button></> : 'Pick an age to list the invoices and bills in it.'}</div>
+      <Card title={`Customer invoices${bk ? ', ' + bk : ''}`}>{list(inv).length === 0 ? <div className="muted">Nothing here.</div> : <div className="tw"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(inv).map((x) => <tr key={x.id}><td>{x.no}</td><td>{x.customer}</td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td><span className={`agepill ${tones[BUCKETS.indexOf(x.bucket)]}`}>{x.bucket}</span></td></tr>)}</tbody></table></div>}</Card>
+      <Card title={`Supplier bills${bk ? ', ' + bk : ''}`}>{list(bil).length === 0 ? <div className="muted">Nothing here.</div> : <div className="tw"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(bil).map((x) => <tr key={x.id}><td>{x.no}</td><td>{x.supplier}</td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td><span className={`agepill ${tones[BUCKETS.indexOf(x.bucket)]}`}>{x.bucket}</span></td></tr>)}</tbody></table></div>}</Card>
     </>
   )
 }
@@ -84,9 +168,21 @@ function Position({ s }) {
   const liabilities = round2(p.payable + p.loanTotal)
   return (
     <>
-      <Card title="Financial position today">
-        <KV rows={[['Cash in hand', money(p.cash)], ['Bank', money(p.bank)], ['Receivables (' + p.recCount + ' invoices)', money(p.receivable)], ['Total assets counted', money(assets)], ['Payables (' + p.payCount + ' bills)', money(p.payable)], ['Loans, installments remaining', money(p.inst)], ['Loans, lump sum outstanding', money(p.lump)], ['  lump sum plus any contingent draw', money(p.lumpPlusContingent)], ['Total liabilities counted', money(liabilities)], ['Net position', money(round2(assets - liabilities)), assets - liabilities < 0 ? 'bad' : 'ok']]} />
-      </Card>
+      <div className="tiles">
+        <Tile kind="pos" label="Total assets counted" value={money(assets)} />
+        <Tile kind="neg" label="Total liabilities counted" value={money(liabilities)} />
+        <Tile kind={assets - liabilities < 0 ? 'neg' : 'pos'} label="Net position" value={money(round2(assets - liabilities))} subClass={assets - liabilities < 0 ? 'bad' : ''} sub={assets - liabilities < 0 ? 'Liabilities are higher than assets' : 'Assets cover the liabilities'} />
+      </div>
+      <div className="cols2">
+        <Card title="What we have" right={money(assets)}>
+          <Stack parts={[{ l: 'Cash in hand', v: p.cash, tone: 'cash' }, { l: 'Bank', v: p.bank, tone: 'bank' }, { l: 'Receivables', v: p.receivable, tone: 'amber' }]} />
+          <KV rows={[['Cash in hand', money(p.cash)], ['Bank', money(p.bank)], ['Receivables (' + p.recCount + ' invoices)', money(p.receivable)]]} />
+        </Card>
+        <Card title="What we owe" right={money(liabilities)}>
+          <Stack parts={[{ l: 'Payables', v: p.payable, tone: 'warn' }, { l: 'Loan installments', v: p.inst, tone: 'dark' }, { l: 'Lump sum', v: p.lump, tone: 'bad' }]} />
+          <KV rows={[['Payables (' + p.payCount + ' bills)', money(p.payable)], ['Loans, installments remaining', money(p.inst)], ['Loans, lump sum outstanding', money(p.lump)], ['  lump sum plus any contingent draw', money(p.lumpPlusContingent)]]} />
+        </Card>
+      </div>
       <Card title="Notes that sit beside the position" right="Shown for information. Not added to the figures above.">
         <div className="fgrid">
           <Field label="Personal items, description" id="fp-pn"><input id="fp-pn" value={f.fp_personal_note} onChange={(e) => setF({ ...f, fp_personal_note: e.target.value })} /></Field>
