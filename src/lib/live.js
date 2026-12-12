@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { addMonths } from './dates'
+import { addMonths, todayStr } from './dates'
 
 const URL = import.meta.env.VITE_SUPABASE_URL
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -35,7 +35,7 @@ async function loadOwner() {
   const allocBy = {}
   for (const a of al) (allocBy[a.movement_id] ||= []).push({ type: a.invoice_id ? 'invoice' : 'bill', id: a.invoice_id || a.bill_id, amount: num(a.amount) })
   const closedDays = {}
-  for (const c of cd) closedDays[c.date] = { by: c.closed_by, expected: num(c.expected), counted: num(c.counted), diff: num(c.diff), reason: c.reason }
+  for (const c of cd) closedDays[c.date] = { by: c.closed_by, expected: num(c.expected), counted: num(c.counted), diff: num(c.diff), reason: c.reason, uncounted: !!c.uncounted }
   return {
     invoices: inv.map((i) => ({ id: i.id, no: i.no, date: i.date, customer: i.customer, type: i.type, amount: num(i.amount), terms: i.terms, discount: num(i.discount), discountDate: i.discount_date, remarks: i.remarks })),
     bills: bills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
@@ -58,10 +58,10 @@ async function loadAccountant() {
   const { data: v, error } = await sb.rpc('accountant_view')
   if (error) throw error
   return {
-    acctView: { date: v.date, till: v.till, nextInvoiceNo: v.nextInvoiceNo, customers: v.customers },
+    acctView: { date: v.date, till: v.till, nextInvoiceNo: v.nextInvoiceNo, customers: v.customers, unclosed: v.unclosed || [] },
     invoices: v.invoices.map((i) => ({ ...i, amount: num(i.amount), paidOverride: num(i.paid), discount: num(i.discount), remarks: i.remarks || '' })),
     movements: [], bills: [], statement: [], loans: [], statementOpening: 0,
-    closedDays: v.closed ? { [v.date]: { by: v.closed.by, expected: num(v.closed.expected), counted: num(v.closed.counted), diff: num(v.closed.diff), reason: v.closed.reason } } : {},
+    closedDays: v.closed ? { [v.date]: { by: v.closed.by, expected: num(v.closed.expected), counted: num(v.closed.counted), diff: num(v.closed.diff), reason: v.closed.reason, uncounted: !!v.closed.uncounted } } : {},
   }
 }
 
@@ -119,6 +119,9 @@ async function init() {
   const wake = () => { if (document.visibilityState === 'visible') refresh() }
   document.addEventListener('visibilitychange', wake)
   window.addEventListener('online', refresh)
+  // when the shop date rolls over while the app is open, load the new day
+  let day = todayStr()
+  setInterval(() => { const t = todayStr(); if (t !== day) { day = t; refresh() } }, 30000)
 }
 init()
 
@@ -171,6 +174,7 @@ export const actions = {
   addBankEntry: (a) => rpc('add_bank_entry', { p_date: a.date, p_type: a.type, p_party: a.party || '', p_amount: a.amount, p_note: a.note || '', p_method: a.method || 'Transfer' }),
   closeDay: (a) => (Number.isNaN(a.counted) ? { error: 'Enter the cash counted.' } : rpc('close_day', { p_date: a.date, p_counted: a.counted, p_reason: a.reason || '' })),
   reopenDay: (date) => rpc('reopen_day', { p_date: date }),
+  closeUncounted: (a) => rpc('close_uncounted', { p_date: a.date, p_reason: a.reason || '' }),
   payInstallment: (a) => rpc('pay_installment', { p_loan_id: a.loanId, p_n: a.n, p_from: a.from || 'bank', p_date: a.date }),
   repayLoan: (a) => rpc('repay_loan', { p_loan_id: a.loanId, p_amount: a.amount, p_from: a.from, p_date: a.date }),
   setLoanContingent: (a) => rpc('set_loan_contingent', { p_loan_id: a.loanId, p_amount: a.amount || 0 }),

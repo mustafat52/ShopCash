@@ -42,9 +42,9 @@ export function Tile({ label, value, sub, kind = '', small, subClass = '', child
   )
 }
 
-export function Card({ title, right, children, className = '' }) {
+export function Card({ title, right, children, className = '', id }) {
   return (
-    <section className={`card ${className}`}>
+    <section id={id} className={`card ${className}`}>
       {(title || right) && (
         <div className="head">
           {title && <h2>{title}</h2>}

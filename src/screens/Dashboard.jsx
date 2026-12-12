@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { monthSales, termsGap, discountsTracker, partnerBalances, loanSummary } from '../lib/calc'
 import { balance, totalMoney, owedSummary, attentionItems, custodyAge, dayTill, salesOn, invoicesView, ACCT_NAME } from '../lib/calc'
 import { todayStr, addDays, diffDays, money, showDate, shortDate, monthStart, round2 } from '../lib/dates'
+import { CloseReminder, UnclosedNotice } from './DayClose'
 import { Tile, Card, Money, Field, useResult } from '../components'
 
 export function useDashData(s) {
@@ -120,6 +121,8 @@ export default function Dashboard({ s, go }) {
         <Balances D={D} />
       </section>
 
+      <UnclosedNotice s={s} />
+      <CloseReminder s={s} />
       <Card title="Needs attention"><Attention items={D.attention} go={go} /></Card>
 
       <div className="tiles">

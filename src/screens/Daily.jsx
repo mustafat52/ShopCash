@@ -72,7 +72,7 @@ function Tracker({ s }) {
         <thead><tr><th>Date</th><th className="num">With Yusuf</th><th className="num">With Hunaid</th><th className="num">Shop till</th><th className="num">Counted</th><th className="num">Difference</th><th>Status</th><th>Reason</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.date}><td>{showDate(r.date)}</td><td className="num">{money(r.withA)}</td><td className="num">{money(r.withB)}</td><td className="num">{money(r.till)}</td><td className="num">{r.counted == null ? '' : money(r.counted)}</td><td className="num">{r.diff == null ? '' : money(r.diff)}</td>
-            <td>{r.status === 'OK' ? <Pill kind="ok">OK</Pill> : r.status === 'Not closed' ? <Pill kind="warn">Not closed</Pill> : <Pill kind="bad">{r.status === 'SHORT' ? 'Short' : 'Excess'}</Pill>}</td><td>{r.reason}</td></tr>
+            <td>{r.status === 'OK' ? <Pill kind="ok">OK</Pill> : r.status === 'Uncounted' ? <Pill kind="warn">Not counted</Pill> : r.status === 'Not closed' ? <Pill kind="warn">Not closed</Pill> : <Pill kind="bad">{r.status === 'SHORT' ? 'Short' : 'Excess'}</Pill>}</td><td>{r.reason}</td></tr>
         ))}</tbody>
       </table></div>
     </Card>

@@ -254,8 +254,6 @@ begin
   return jsonb_build_object('diff', v_diff);
 end $$;
 
-create or replace function public.reopen_day(p_date date) returns void language plpgsql security definer set search_path = public, pg_temp as $$
-begin perform private.require_owner(); delete from public.closed_days where date = p_date; end $$;
 
 -- p_lines: [{"date":"2026-12-01","desc":"...","in":0,"out":12}, ...]
 create or replace function public.import_statement(p_lines jsonb) returns int language plpgsql security definer set search_path = public, pg_temp as $$
@@ -320,7 +318,10 @@ begin
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'no', no, 'date', date, 'customer', customer, 'type', type,
                   'amount', amount, 'terms', terms, 'paid', paid, 'discount', discount, 'remarks', remarks) order by id desc)
                 from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t) q), '[]'::jsonb),
-    'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'reason', reason) from public.closed_days where date = v_t)
+    'unclosed', (select coalesce(jsonb_agg(to_char(g.d, 'YYYY-MM-DD') order by g.d), '[]'::jsonb) from generate_series(
+                   greatest((select min(date) from public.movements), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
+                 where exists (select 1 from public.movements) and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
+    'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'uncounted', uncounted, 'reason', reason) from public.closed_days where date = v_t)
   );
 end $$;
 
@@ -523,8 +524,6 @@ begin
   return jsonb_build_object('diff', v_diff);
 end $$;
 
-create or replace function public.reopen_day(p_date date) returns void language plpgsql security definer set search_path = public, pg_temp as $$
-begin perform private.require_owner(); delete from public.closed_days where date = p_date; end $$;
 
 -- p_lines: [{"date":"2026-12-01","desc":"...","in":0,"out":12}, ...]
 create or replace function public.import_statement(p_lines jsonb) returns int language plpgsql security definer set search_path = public, pg_temp as $$
@@ -589,7 +588,10 @@ begin
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'no', no, 'date', date, 'customer', customer, 'type', type,
                   'amount', amount, 'terms', terms, 'paid', paid, 'discount', discount, 'remarks', remarks) order by id desc)
                 from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t) q), '[]'::jsonb),
-    'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'reason', reason) from public.closed_days where date = v_t)
+    'unclosed', (select coalesce(jsonb_agg(to_char(g.d, 'YYYY-MM-DD') order by g.d), '[]'::jsonb) from generate_series(
+                   greatest((select min(date) from public.movements), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
+                 where exists (select 1 from public.movements) and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
+    'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'uncounted', uncounted, 'reason', reason) from public.closed_days where date = v_t)
   );
 end $$;
 
@@ -980,6 +982,29 @@ do $$ declare t text; begin
 end $$;
 
 -- Tables: read only, nobody writes directly. Functions: signed-in users only.
+-- ---------------------------------------------------------------- v3: days closed without a count
+-- A day is normally closed by counting the till. In rare cases (for example the shop was shut) an owner can close a day at the
+-- system's figure without a count. Such a day is marked "uncounted" everywhere so it is never mistaken for a counted day.
+alter table public.closed_days add column if not exists uncounted boolean not null default false;
+
+create or replace function public.reopen_day(p_date date) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin perform private.require_owner(); delete from public.closed_days where date = p_date; end $$;
+
+create or replace function public.close_uncounted(p_date date, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_exp numeric; v_name text;
+begin
+  perform private.require_owner();
+  if p_date > private.shop_today() then raise exception 'You cannot close a future day.'; end if;
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason this day is being closed without a count.'; end if;
+  if exists (select 1 from public.closed_days where date = p_date) then raise exception 'This day is already closed.'; end if;
+  v_exp := private.acct_balance('till', p_date);
+  select name into v_name from public.profiles where id = auth.uid();
+  insert into public.closed_days(date, expected, counted, diff, reason, closed_by, uncounted)
+  values (p_date, v_exp, v_exp, 0, trim(p_reason), v_name, true);
+end $$;
+
 revoke all on all tables in schema public from anon, authenticated;
 grant select on all tables in schema public to authenticated;
 revoke execute on all functions in schema public from public, anon;

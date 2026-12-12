@@ -167,3 +167,5 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 .modal.wide { width: min(760px, 100%); max-height: 92vh; overflow: auto; }
 .linkbtn.invno { font-weight: 700; color: var(--bank); text-decoration: underline; padding: 4px 6px; margin: -4px -6px; min-height: 32px; }
+
+.callout.notice { background: #e7f3f1; border-left: 4px solid var(--cash); color: #0d3b38; }

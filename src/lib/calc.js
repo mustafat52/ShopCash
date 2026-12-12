@@ -207,8 +207,12 @@ export function attentionItems(s) {
   }
   const st = statementInfo(s)
   if (st.unmatchedLines.length) items.push({ level: 'warn', text: `${st.unmatchedLines.length} bank statement line${st.unmatchedLines.length > 1 ? 's have' : ' has'} no matching entry.`, go: 'bank' })
-  const y = addDays(t, -1)
-  if (!s.closedDays[y] && s.movements.some((m) => m.date <= y && m.kind !== 'opening')) items.push({ level: 'warn', text: 'Yesterday has not been closed. Count the till and close the day.', go: 'dayclose' })
+  const un = unclosedDays(s)
+  if (un.length) items.push({ level: un.length > 1 || un[0] < addDays(t, -1) ? 'bad' : 'warn', text: `${un.length} earlier day${un.length > 1 ? 's have' : ' has'} not been closed (${un.slice(0, 4).map(fmtDay).join(', ')}${un.length > 4 ? ', ...' : ''}). Count the till and close ${un.length > 1 ? 'them' : 'it'}.`, go: 'dayclose' })
+  for (const d of [addDays(t, -1), addDays(t, -2), addDays(t, -3), addDays(t, -4), addDays(t, -5), addDays(t, -6), addDays(t, -7)]) {
+    const c = s.closedDays[d]
+    if (c?.uncounted) items.push({ level: 'info', text: `${fmtDay(d)} was closed without a count (${c.reason}).`, go: 'dayclose' })
+  }
   const ow = owedSummary(s)
   if (ow.overdueInv.length) items.push({ level: 'info', text: `${ow.overdueInv.length} customer invoice${ow.overdueInv.length > 1 ? 's are' : ' is'} overdue.`, go: 'sales' })
   if (ow.overdueBills.length) items.push({ level: 'info', text: `${ow.overdueBills.length} supplier bill${ow.overdueBills.length > 1 ? 's are' : ' is'} overdue.`, go: 'purchases' })
@@ -448,13 +452,25 @@ export function actionLists(s) {
   }
 }
 
+const fmtDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+/** Earlier days (up to 14 back, not before the first entry) that nobody has closed yet, oldest first. */
+export function unclosedDays(s) {
+  const t = todayStr()
+  if (s.acctView) return (s.acctView.unclosed || []).filter((d) => d < t && !s.closedDays[d])
+  const first = s.movements.reduce((m, x) => (x.date < m ? x.date : m), t)
+  const out = []
+  for (let i = 14; i >= 1; i--) { const d = addDays(t, -i); if (d >= first && !s.closedDays[d]) out.push(d) }
+  return out
+}
+
 /** Day cash tracker: owners' cash and the shop till against the counted till. */
 export function dayTracker(s, days = 14) {
   const t = todayStr()
   return Array.from({ length: days }, (_, i) => addDays(t, -i)).map((date) => {
     const c = s.closedDays[date]
     const till = balance(s, 'till', date)
-    return { date, withA: balance(s, 'ownerA', date), withB: balance(s, 'ownerB', date), till, counted: c ? c.counted : null, diff: c ? c.diff : null, status: !c ? 'Not closed' : Math.abs(c.diff) < 0.005 ? 'OK' : c.diff < 0 ? 'SHORT' : 'EXCESS', reason: c?.reason || '' }
+    return { date, withA: balance(s, 'ownerA', date), withB: balance(s, 'ownerB', date), till, counted: c ? c.counted : null, diff: c ? c.diff : null, status: !c ? 'Not closed' : c.uncounted ? 'Uncounted' : Math.abs(c.diff) < 0.005 ? 'OK' : c.diff < 0 ? 'SHORT' : 'EXCESS', reason: c?.reason || '' }
   })
 }
 
