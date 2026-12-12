@@ -54,7 +54,7 @@ export function UnclosedNotice({ s }) {
   const days = unclosedDays(s)
   if (!days.length) return null
   const owner = s.user?.role === 'owner'
-  const list = days.map((d) => showDate(d)).join(', ')
+  const list = days.length > 4 ? `${days.slice(0, 4).map((d) => showDate(d)).join(', ')} and ${days.length - 4} more` : days.map((d) => showDate(d)).join(', ')
   return (
     <div className="callout bad" role="alert">
       <span><b>{days.length === 1 ? '1 earlier day has' : `${days.length} earlier days have`} not been closed:</b> {list}. {owner ? 'Count the till and close ' + (days.length === 1 ? 'it' : 'them') + '.' : 'Only an owner can close an earlier day. Please tell an owner.'}</span>

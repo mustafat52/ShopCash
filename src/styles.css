@@ -226,3 +226,14 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .cust-row { cursor: pointer; } .cust-row:hover td { background: var(--soft); }
 .msgbox { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
 .feed td:nth-child(2), .feed td:nth-child(3) { white-space: nowrap; }
+
+/* ---- phones: comfortable tap targets, dialogs that stack ---- */
+@media (max-width: 600px) {
+  .pguide .gbtn { min-height: 36px; padding: 6px 14px 6px 8px; }
+  .pguide .ghead .gbtn { padding: 6px 16px; }
+  .modal .row { flex-direction: column-reverse; align-items: stretch; }
+  .modal .row .btn { width: 100%; }
+  .modal .row.between { flex-direction: row; align-items: flex-start; }
+  .modal .row.between .row { flex-direction: row; }
+  .modal .row.between .btn { width: auto; }
+}
