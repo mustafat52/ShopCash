@@ -13,31 +13,31 @@ export const GUIDES = {
   },
   sales: {
     what: 'Every sale, what was received and what is still owed. Record new sales here, collect payments on older ones and search or follow up by invoice, customer or status.',
-    steps: ['Enter the amount and any discount (in dirhams). "Received now" fills itself in as amount minus discount.', 'If the customer pays only part, the system asks you to record the sale as Credit, with the customer name and payment days.', 'To collect later, use "Receive a payment" and pick the invoice number, or click an invoice number in the list to open it.', 'Use the filter buttons (Open, Overdue, Due soon, Paid) to follow up.'],
-    note: '"Credit" means the customer pays later. A card payment is POS and goes to the bank. A paid invoice is locked, and a discount can only be given while something is still owed.',
+    steps: ['Enter the amount and any discount (in dirhams). "Received now" fills itself in as amount minus discount.', 'If the customer pays only part, the system asks you to record the sale as Credit, with the customer name and payment days.', 'To collect later, use "Receive a payment" and pick the invoice number, or click an invoice number in the list to open it.', 'Use the filter buttons (Open, Overdue, Due soon, Paid) to follow up.', 'Inside an invoice you can print it, reverse a payment that was entered wrongly, or cancel the whole sale.'],
+    note: '"Credit" means the customer pays later. A card payment is POS and goes to the bank. A paid invoice is locked, and a discount can only be given while something is still owed. A mistake is never edited. A reversal or cancellation (owners only, with a reason) puts the money back and keeps a record.',
   },
   purchases: {
     what: 'What we owe suppliers. Enter bills when they arrive and record each payment against them.',
-    steps: ['"Enter a supplier bill" records the bill with its due date.', '"Pay a supplier" takes the money from the till or the bank (cheque or transfer) in one step.', 'A payment settles the oldest bill first, or you can choose the bills and amounts yourself.', 'Use search to find a bill and see what is overdue.'],
+    steps: ['"Enter a supplier bill" records the bill with its due date.', '"Pay a supplier" starts from the bill number. Pick the bill and the money leaves the till or the bank (cheque or transfer) in one step.', 'The payment can go to that bill only, to the oldest bills first, or to bills you choose.', 'Click a bill number to open it, see its payments, pay it, or cancel it if it was entered by mistake.', 'Use the filter buttons to follow up what is overdue or due soon.'],
   },
   expenses: {
     what: 'Day-to-day costs such as tea, fuel and repairs.',
     steps: ['Pick the category and the amount.', 'Choose where the money came from: the till, the bank or cash an owner is carrying. It leaves that place at the same moment.', 'The list below shows every expense, newest first.'],
-    note: 'You cannot pay out more than the chosen place holds.',
+    note: 'You cannot pay out more than the chosen place holds. An expense entered by mistake can be reversed from the list (owners only).',
   },
   custody: {
     what: 'Tracks cash an owner has taken from the till until it is banked, returned, spent or kept. This is how the system always knows who is holding which cash.',
     steps: ['Take: moves cash from the till to Yusuf or Hunaid.', 'Deposit: the owner banks it. The bank balance rises by itself, so nothing is entered twice.', 'Return puts it back in the till. Spend records a business cost paid from it.', 'Keep means the owner keeps it for personal use. It counts as a partner withdrawal.'],
-    note: 'An owner cannot hand over more than he is carrying.',
+    note: 'An owner cannot hand over more than he is carrying. A wrong movement can be reversed from the list (owners only).',
   },
   dayclose: {
     what: 'The end-of-day count. Count the cash in the till, compare it with what the system expects and lock the day.',
     steps: ['Enter the counted amount. If it differs from the expected figure, a reason is required.', 'Closing locks that day\'s till entries.', 'An earlier day that was never closed shows in red until it is counted. An owner can close it.', 'A day with nothing to count can be closed without a count, with a reason. It is marked "Not counted".'],
-    note: 'An owner can reopen a closed day to correct it.',
+    note: 'An owner can reopen a closed day to correct it. "Copy day summary" prepares a short message with the day\'s sales, expenses, till count and balances for the owners\' group.',
   },
   bank: {
     what: 'The bank ledger and the check against the bank statement. Bank entries come from sales, payments and cash deposits you already recorded, so you rarely type anything here.',
-    steps: ['The ledger shows every entry with a running balance.', '"Import statement lines" loads the bank statement and matches it to the entries automatically.', 'Lines on the statement but not in our records, such as bank charges, can be recorded with one click.', '"Record a bank-only entry" is for something that happened only at the bank.'],
+    steps: ['The ledger shows every entry with a running balance.', '"Import statement lines" loads the bank statement and matches it to the entries automatically.', 'Lines on the statement but not in our records, such as bank charges, can be recorded with one click.', '"Record a bank-only entry" is for something that happened only at the bank.', 'A wrong entry in the ledger can be reversed with the link at its right (owners only).'],
   },
   daily: {
     what: 'A day-by-day view of cash and bank: opening, money in, money out and closing for every date.',
@@ -56,6 +56,16 @@ export const GUIDES = {
     steps: ['Pick the dates at the top right. They apply to Summary and Period breakdown.', 'Summary and P&L: sales, purchases, expenses and the net result.', 'Period breakdown: where cash and bank money came from and went.', 'Ageing: what customers and suppliers owe, by how late it is. Pick an age to list the invoices.', 'Financial position: assets against liabilities today.'],
     note: 'Use "Print this report" on the Summary tab for a paper copy.',
   },
+  customers: {
+    what: 'Who owes the shop money and how late it is, by invoice number or by customer. It works even when a sale has no customer name.',
+    steps: ['Type an invoice number in the box at the top. Everything about that invoice appears, and "Open invoice" shows its payments, lets you take a payment and print it.', 'By invoice (the default) lists each open invoice, the most overdue first, with how many days late it is.', 'By customer groups the invoices of each named customer and gives a statement. Sales without a name are grouped as "Walk-in (no name)".', 'Every invoice and statement has a reminder message you can copy or send on WhatsApp. Check it before sending.'],
+    note: 'Payments are taken inside the invoice, so each one is saved against the right invoice.',
+  },
+  activity: {
+    what: 'A record of who entered or changed what, and when. Use it when a figure looks wrong or to see what happened on a day.',
+    steps: ['Search by a person, an invoice number, a customer or a note.', 'The filter buttons narrow it to one kind of activity, for example "Entry reversed" or "Sale cancelled".', 'Reversals, cancellations and reopened days are marked in amber or red.'],
+    note: 'It cannot be edited or deleted. Entries are never removed from the books. A mistake is cancelled by a reversal that stays on record.',
+  },
   planning: {
     what: 'Looking ahead: a profit forecast, actual results month by month and growth scenarios.',
     steps: ['Start with Assumptions: monthly sales, gross profit, growth, loan installment and partner withdrawals.', 'Forecast and Scenarios recalculate from those assumptions.', 'Actual results compares what really happened with the plan.'],
@@ -63,7 +73,7 @@ export const GUIDES = {
   },
   setup: {
     what: 'The one-time start of the real books. Do the steps in order, once.',
-    steps: ['1. Opening balances for the till, each owner and the bank.', '2 and 3. Customers who still owe you and suppliers you still owe.', '4. What each partner already owes the business.', '5. Loans are added on the Loans page.'],
+    steps: ['1. Opening balances for the till, each owner and the bank.', '2 and 3. Customers who still owe you and suppliers you still owe.', '4. What each partner already owes the business.', '5. Loans are added on the Loans page.', 'Shop details (name and contact line) are printed on invoices and statements.', 'Backup downloads a copy of all the books. Do it monthly.'],
     note: 'After the books are live, new money should go through the normal pages, not through Setup.',
   },
   accountant: {

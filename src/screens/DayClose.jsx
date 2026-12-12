@@ -1,8 +1,40 @@
 import { useState } from 'react'
 import { actions } from '../lib/data'
-import { dayTill, nameOf, unclosedDays } from '../lib/calc'
+import { dayTill, nameOf, unclosedDays, salesOn, balance } from '../lib/calc'
 import { todayStr, addDays, money, showDate, shortDate, round2 } from '../lib/dates'
 import { Card, Field, Tile, useResult, Pill } from '../components'
+
+const copyDay = async (text) => { try { await navigator.clipboard.writeText(text); return true } catch { try { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok } catch { return false } } }
+
+/** A short end-of-day message for the owners' WhatsApp group. Built only from what the system holds for that date. */
+export function daySummaryText(s, date) {
+  const shop = s.settings?.shop_name || 'Shop'
+  const d = dayTill(s, date)
+  const sales = salesOn(s, date)
+  const on = s.movements.filter((m) => m.date === date)
+  const sum = (fn) => round2(on.filter(fn).reduce((a, m) => a + m.amount, 0))
+  const collected = sum((m) => m.from === 'customer')
+  const expenses = sum((m) => m.to === 'expense')
+  const suppliers = sum((m) => m.to === 'supplier')
+  const c = s.closedDays[date]
+  const till = c ? (c.uncounted ? `Closed without a count at ${money(c.counted)}` : `Counted ${money(c.counted)}, ${c.diff === 0 ? 'no difference' : `${c.diff < 0 ? 'short' : 'over'} by ${money(Math.abs(c.diff))}${c.reason ? ` (${c.reason})` : ''}`}`) : 'Not counted yet'
+  const A = balance(s, 'ownerA', date), B = balance(s, 'ownerB', date), bank = balance(s, 'bank', date)
+  return [
+    `${shop}, day summary, ${showDate(date)}`,
+    '',
+    `Sales: AED ${money(sales.total)} in ${sales.rows.length} invoice${sales.rows.length === 1 ? '' : 's'} (cash and card ${money(sales.cash)}, credit ${money(sales.credit)})`,
+    `Collected from customers: AED ${money(collected)}`,
+    `Paid to suppliers: AED ${money(suppliers)}`,
+    `Expenses: AED ${money(expenses)}`,
+    '',
+    `Shop till: opening ${money(d.opening)}, in ${money(d.inn)}, out ${money(d.out)}, expected ${money(d.closing)}`,
+    `Till count: ${till}`,
+    `Carried by Yusuf: ${money(A)}`,
+    `Carried by Hunaid: ${money(B)}`,
+    `Bank: ${money(bank)}`,
+    `Total money: AED ${money(round2(d.closing + A + B + bank))}`,
+  ].join('\n')
+}
 
 /** Reminder for today: what the till should hold, and to count it before leaving. */
 export function CloseReminder({ s, count }) {
@@ -91,6 +123,11 @@ export default function DayClose({ s }) {
       </div>
       <Card title="Count and close"><CountForm s={s} date={date} />
         {!s.closedDays[date] && s.user?.role === 'owner' && <CloseUncounted date={date} />}
+        {s.user?.role === 'owner' && <div className="row" style={{ marginTop: 14, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          <span className="muted small" style={{ flex: 1 }}>A short summary of this day for the owners' group.</span>
+          <button className="btn sm" onClick={async () => { const ok = await copyDay(daySummaryText(s, date)); res(ok ? {} : { error: 'Could not copy.' }, 'Day summary copied.') }}>Copy day summary</button>
+          <a className="btn sm" href={'https://wa.me/?text=' + encodeURIComponent(daySummaryText(s, date))} target="_blank" rel="noreferrer">Open in WhatsApp</a>
+        </div>}
         {s.closedDays[date] && s.user?.role === 'owner' && <div className="row" style={{ marginTop: 12 }}><button className="btn" onClick={async () => res(await actions.reopenDay(date), 'Day reopened. Enter the count and close it again.')}>Reopen this day</button></div>}
       </Card>
       <Card title={`Till movements on ${shortDate(date)}`}>

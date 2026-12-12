@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { balance, custodyAge, custodyBreakdown, nameOf, ACCT_NAME } from '../lib/calc'
 import { todayStr, diffDays, money, shortDate } from '../lib/dates'
-import { Card, Field, Tile, useResult, Empty } from '../components'
+import { Card, Field, Tile, useResult, Empty, ReverseLink } from '../components'
 import { CATEGORIES } from './Expenses'
 
 const KINDS = [
@@ -60,8 +60,8 @@ export default function Custody({ s }) {
       <Card title="Cash movements">
         {rows.length ? (
           <div className="tw"><table>
-            <thead><tr><th>Date</th><th>What</th><th>From</th><th>To</th><th>Entered by</th><th className="num">Amount</th></tr></thead>
-            <tbody>{rows.slice(0, 40).map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.note}</td><td>{nameOf(m.from)}</td><td>{nameOf(m.to)}</td><td>{m.by}</td><td className="num">{money(m.amount)}</td></tr>)}</tbody>
+            <thead><tr><th>Date</th><th>What</th><th>From</th><th>To</th><th>Entered by</th><th className="num">Amount</th><th /></tr></thead>
+            <tbody>{rows.slice(0, 40).map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.note}</td><td>{nameOf(m.from)}</td><td>{nameOf(m.to)}</td><td>{m.by}</td><td className="num">{money(m.amount)}</td><td><ReverseLink s={s} entry={m} /></td></tr>)}</tbody>
           </table></div>
         ) : <Empty>No movements yet.</Empty>}
       </Card>

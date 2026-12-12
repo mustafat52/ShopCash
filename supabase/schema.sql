@@ -129,6 +129,11 @@ alter table public.bills add column if not exists supplier_inv text not null def
 alter table public.bills add column if not exists remarks text not null default '';
 alter table public.bills add column if not exists discount numeric(14,2) not null default 0 check (discount >= 0);
 alter table public.bills add column if not exists discount_date date;
+alter table public.invoices add column if not exists voided_at timestamptz;
+alter table public.invoices add column if not exists void_reason text;
+alter table public.bills add column if not exists voided_at timestamptz;
+alter table public.bills add column if not exists void_reason text;
+alter table public.movements add column if not exists reversal_of bigint references public.movements(id);
 alter table public.movements add column if not exists partner text check (partner in ('ownerA','ownerB'));
 alter table public.movements add column if not exists method text;
 alter table public.movements add column if not exists ref_loan bigint;
@@ -179,13 +184,15 @@ create or replace view private.invoice_bal as
   select i.id, i.no, i.customer, i.date, (i.date + i.terms) as due, i.amount,
          coalesce(a.paid, 0) as paid, i.amount - coalesce(a.paid, 0) - i.discount as balance, i.discount
   from public.invoices i
-  left join (select invoice_id, sum(amount) as paid from public.allocations where invoice_id is not null group by invoice_id) a on a.invoice_id = i.id;
+  left join (select invoice_id, sum(amount) as paid from public.allocations where invoice_id is not null group by invoice_id) a on a.invoice_id = i.id
+  where i.voided_at is null;
 
 create or replace view private.bill_bal as
   select b.id, b.no, b.supplier, b.date, coalesce(b.pdc_date, b.date + b.terms) as due, b.amount,
          coalesce(a.paid, 0) as paid, b.amount - coalesce(a.paid, 0) - b.discount as balance, b.discount
   from public.bills b
-  left join (select bill_id, sum(amount) as paid from public.allocations where bill_id is not null group by bill_id) a on a.bill_id = b.id;
+  left join (select bill_id, sum(amount) as paid from public.allocations where bill_id is not null group by bill_id) a on a.bill_id = b.id
+  where b.voided_at is null;
 
 -- The one place a movement is created. Applies every guard.
 create or replace function private.add_movement(
@@ -277,7 +284,7 @@ begin
   for l in select * from public.statement_lines where movement_id is null order by date, id loop
     v_mid := null;
     select m.id into v_mid from public.movements m
-     where m.kind <> 'opening'
+     where m.kind <> 'opening' and m.reversal_of is null and not exists (select 1 from public.movements r where r.reversal_of = m.id)
        and not exists (select 1 from public.statement_lines s where s.movement_id = m.id)
        and ((l.money_in > 0 and m.to_acct = 'bank' and abs(m.amount - l.money_in) < 0.005)
          or (l.money_out > 0 and m.from_acct = 'bank' and abs(m.amount - l.money_out) < 0.005))
@@ -317,7 +324,7 @@ begin
     'customers', coalesce((select jsonb_agg(distinct customer) from public.invoices), '[]'::jsonb),
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'no', no, 'date', date, 'customer', customer, 'type', type,
                   'amount', amount, 'terms', terms, 'paid', paid, 'discount', discount, 'remarks', remarks) order by id desc)
-                from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t) q), '[]'::jsonb),
+                from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t and i.voided_at is null) q), '[]'::jsonb),
     'unclosed', (select coalesce(jsonb_agg(to_char(g.d, 'YYYY-MM-DD') order by g.d), '[]'::jsonb) from generate_series(
                    greatest((select min(date) from public.movements), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
                  where exists (select 1 from public.movements) and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
@@ -547,7 +554,7 @@ begin
   for l in select * from public.statement_lines where movement_id is null order by date, id loop
     v_mid := null;
     select m.id into v_mid from public.movements m
-     where m.kind <> 'opening'
+     where m.kind <> 'opening' and m.reversal_of is null and not exists (select 1 from public.movements r where r.reversal_of = m.id)
        and not exists (select 1 from public.statement_lines s where s.movement_id = m.id)
        and ((l.money_in > 0 and m.to_acct = 'bank' and abs(m.amount - l.money_in) < 0.005)
          or (l.money_out > 0 and m.from_acct = 'bank' and abs(m.amount - l.money_out) < 0.005))
@@ -587,7 +594,7 @@ begin
     'customers', coalesce((select jsonb_agg(distinct customer) from public.invoices), '[]'::jsonb),
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'no', no, 'date', date, 'customer', customer, 'type', type,
                   'amount', amount, 'terms', terms, 'paid', paid, 'discount', discount, 'remarks', remarks) order by id desc)
-                from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t) q), '[]'::jsonb),
+                from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t and i.voided_at is null) q), '[]'::jsonb),
     'unclosed', (select coalesce(jsonb_agg(to_char(g.d, 'YYYY-MM-DD') order by g.d), '[]'::jsonb) from generate_series(
                    greatest((select min(date) from public.movements), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
                  where exists (select 1 from public.movements) and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
@@ -776,6 +783,7 @@ begin
     if v_amt < v_old - 0.005 then raise exception 'A discount that was already given cannot be reduced.'; end if;
     if v_amt > v_amount - v_paid + 0.005 then raise exception 'The discount is more than what is still owed on this invoice.'; end if;
     update public.invoices set discount = v_amt, discount_date = case when v_amt > 0 then coalesce(p_date, private.shop_today()) end where id = p_id;
+    perform private.log_activity('Discount given', 'Invoice ' || (select no from public.invoices where id = p_id), v_amt);
   elsif p_kind = 'bill' then
     select b.amount, b.paid, i.discount into v_amount, v_paid, v_old from private.bill_bal b join public.bills i on i.id = b.id where b.id = p_id;
     if not found then raise exception 'Bill not found.'; end if;
@@ -783,6 +791,7 @@ begin
     if v_amt < v_old - 0.005 then raise exception 'A discount that was already received cannot be reduced.'; end if;
     if v_amt > v_amount - v_paid + 0.005 then raise exception 'The discount is more than what is still owed on this bill.'; end if;
     update public.bills set discount = v_amt, discount_date = case when v_amt > 0 then coalesce(p_date, private.shop_today()) end where id = p_id;
+    perform private.log_activity('Discount received', 'Bill ' || (select no from public.bills where id = p_id), v_amt);
   else raise exception 'Unknown discount type.'; end if;
 end $$;
 
@@ -913,7 +922,7 @@ begin
   if not found then raise exception 'Loan not found.'; end if;
   if l.kind <> 'lump' then raise exception 'This loan is repaid by installments.'; end if;
   if p_from not in ('bank','till') then raise exception 'Pay from the bank or the till.'; end if;
-  select coalesce(sum(amount), 0) into v_repaid from public.movements where ref_loan = p_loan_id and kind = 'loan';
+  select coalesce(sum(amount), 0) into v_repaid from public.movements m where ref_loan = p_loan_id and kind = 'loan' and not exists (select 1 from public.movements r where r.reversal_of = m.id);
   if round(p_amount, 2) > l.principal - l.repaid_before - v_repaid + 0.005 then
     raise exception 'Only % is still owed on this loan.', to_char(l.principal - l.repaid_before - v_repaid, 'FM999,999,990.00'); end if;
   return private.add_movement(p_date, p_from, 'loan', p_amount, 'loan', l.lender || ', repayment', null, case when p_from = 'bank' then 'Transfer' end, null, p_loan_id);
@@ -932,7 +941,7 @@ declare k text; v text;
 begin
   perform private.require_owner();
   for k, v in select key, value from jsonb_each_text(p) loop
-    if k !~ '^(plan_|liab_|fp_)' then raise exception 'Setting % cannot be changed here.', k; end if;
+    if k !~ '^(plan_|liab_|fp_|shop_)' then raise exception 'Setting % cannot be changed here.', k; end if;
     insert into public.settings(key, value) values (k, v) on conflict (key) do update set value = excluded.value;
   end loop;
 end $$;
@@ -989,7 +998,7 @@ alter table public.closed_days add column if not exists uncounted boolean not nu
 
 create or replace function public.reopen_day(p_date date) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
-begin perform private.require_owner(); delete from public.closed_days where date = p_date; end $$;
+begin perform private.require_owner(); delete from public.closed_days where date = p_date; perform private.log_activity('Day reopened', to_char(p_date, 'DD Mon YYYY'), null); end $$;
 
 create or replace function public.close_uncounted(p_date date, p_reason text) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -1003,6 +1012,114 @@ begin
   select name into v_name from public.profiles where id = auth.uid();
   insert into public.closed_days(date, expected, counted, diff, reason, closed_by, uncounted)
   values (p_date, v_exp, v_exp, 0, trim(p_reason), v_name, true);
+  perform private.log_activity('Day closed without a count', to_char(p_date, 'DD Mon YYYY') || ': ' || trim(p_reason), null);
+end $$;
+
+
+-- ---------------------------------------------------------------- v4: reversing entries, activity log
+-- Nothing is ever deleted. A wrong entry is cancelled by an opposite entry on the same date, with a reason, so the
+-- books balance and the history stays. The app hides a cancelled entry and its cancelling twin from the normal screens.
+create table if not exists public.activity_log (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  by_name text,
+  action text not null,
+  detail text not null default '',
+  amount numeric(14,2)
+);
+alter table public.activity_log enable row level security;
+drop policy if exists owner_read on public.activity_log;
+create policy owner_read on public.activity_log for select to authenticated using (public.is_owner());
+
+create or replace function private.log_activity(p_action text, p_detail text, p_amount numeric) returns void language plpgsql as $$
+declare v_by text;
+begin
+  select name into v_by from public.profiles where id = auth.uid();
+  insert into public.activity_log(by_name, action, detail, amount) values (v_by, p_action, coalesce(p_detail, ''), p_amount);
+end $$;
+
+-- Cancel one money entry. Payments received or made lose their link to the invoices or bills they settled.
+create or replace function private.do_reverse(p_id bigint, p_reason text) returns bigint language plpgsql as $$
+declare m public.movements; v_new bigint;
+begin
+  select * into m from public.movements where id = p_id for update;
+  if not found then raise exception 'Entry not found.'; end if;
+  if m.kind in ('reversal','adjust','opening','loan_in') then raise exception 'This kind of entry cannot be reversed here.'; end if;
+  if exists (select 1 from public.movements r where r.reversal_of = m.id) then raise exception 'This entry was already reversed.'; end if;
+  v_new := private.add_movement(m.date, m.to_acct, m.from_acct, m.amount, 'reversal', 'Reversal of entry ' || m.id || ': ' || trim(p_reason), null, m.method, m.partner, m.ref_loan);
+  update public.movements set reversal_of = m.id where id = v_new;
+  delete from public.allocations where movement_id = m.id;
+  delete from public.loan_payments where movement_id = m.id;
+  update public.statement_lines set movement_id = null where movement_id = m.id;
+  perform private.log_activity('Entry reversed', m.kind || ', ' || m.date || ', ' || m.note || '. Reason: ' || trim(p_reason), m.amount);
+  return v_new;
+end $$;
+
+create or replace function public.reverse_entry(p_id bigint, p_reason text) returns bigint
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for reversing this entry.'; end if;
+  return private.do_reverse(p_id, p_reason);
+end $$;
+
+-- Cancel a whole sale: its payments are reversed and the invoice no longer counts anywhere.
+create or replace function public.void_sale(p_id bigint, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare i public.invoices; r record;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for cancelling this sale.'; end if;
+  select * into i from public.invoices where id = p_id for update;
+  if not found then raise exception 'Invoice not found.'; end if;
+  if i.voided_at is not null then raise exception 'This sale is already cancelled.'; end if;
+  if exists (select 1 from public.allocations a where a.invoice_id = p_id and exists (select 1 from public.allocations o where o.movement_id = a.movement_id and o.invoice_id is distinct from p_id)) then
+    raise exception 'A payment on this sale also settled other invoices. Reverse that payment first, then cancel the sale.'; end if;
+  for r in select distinct movement_id from public.allocations where invoice_id = p_id loop
+    perform private.do_reverse(r.movement_id, 'Sale ' || i.no || ' cancelled: ' || trim(p_reason));
+  end loop;
+  update public.invoices set voided_at = now(), void_reason = trim(p_reason) where id = p_id;
+  perform private.log_activity('Sale cancelled', 'Invoice ' || i.no || ', ' || i.customer || '. Reason: ' || trim(p_reason), i.amount);
+end $$;
+
+create or replace function public.void_bill(p_id bigint, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare b public.bills; r record;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for cancelling this bill.'; end if;
+  select * into b from public.bills where id = p_id for update;
+  if not found then raise exception 'Bill not found.'; end if;
+  if b.voided_at is not null then raise exception 'This bill is already cancelled.'; end if;
+  if exists (select 1 from public.allocations a where a.bill_id = p_id and exists (select 1 from public.allocations o where o.movement_id = a.movement_id and o.bill_id is distinct from p_id)) then
+    raise exception 'A payment on this bill also settled other bills. Reverse that payment first, then cancel the bill.'; end if;
+  for r in select distinct movement_id from public.allocations where bill_id = p_id loop
+    perform private.do_reverse(r.movement_id, 'Bill ' || b.no || ' cancelled: ' || trim(p_reason));
+  end loop;
+  update public.bills set voided_at = now(), void_reason = trim(p_reason) where id = p_id;
+  perform private.log_activity('Bill cancelled', 'Bill ' || b.no || ', ' || b.supplier || '. Reason: ' || trim(p_reason), b.amount);
+end $$;
+
+-- Who did what and when, newest first. Owners only.
+create or replace function public.activity_feed(p_limit int default 300) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_owner();
+  return coalesce((select jsonb_agg(jsonb_build_object('at', q.at, 'who', q.who, 'action', q.action, 'detail', q.detail, 'amount', q.amount) order by q.at desc)
+    from (
+      select at, who, action, detail, amount from (
+        select m.created_at as at, m.by_name as who, 'Money entry' as action, m.kind || ', ' || m.date || ': ' || m.note as detail, m.amount
+          from public.movements m where m.kind not in ('reversal','opening')
+        union all
+        select i.created_at, p.name, 'Sale', 'Invoice ' || i.no || ', ' || i.customer || ', ' || i.type, i.amount
+          from public.invoices i left join public.profiles p on p.id = i.created_by
+        union all
+        select b.created_at, p.name, 'Supplier bill', 'Bill ' || b.no || ', ' || b.supplier, b.amount
+          from public.bills b left join public.profiles p on p.id = b.created_by
+        union all
+        select l.at, l.by_name, l.action, l.detail, l.amount from public.activity_log l
+      ) u order by at desc limit greatest(least(coalesce(p_limit, 300), 1000), 1)
+    ) q), '[]'::jsonb);
 end $$;
 
 revoke all on all tables in schema public from anon, authenticated;

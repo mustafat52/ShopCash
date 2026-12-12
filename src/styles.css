@@ -216,3 +216,13 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .pguide .gbtn:hover { background: #fff; }
 .pguide.mini { background: none; border: 0; padding: 0; } .pguide.mini .gbtn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 4px; }
 @media print { .pguide { display: none !important; } }
+
+/* ---- reversals, exports, activity, customers ---- */
+.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.find-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--soft); color: var(--ink); }
+.tag.rev { background: var(--warn-bg); color: var(--warn); } .tag.can { background: var(--bad-bg); color: var(--bad); } .tag.ok { background: var(--ok-bg); color: var(--ok); }
+.feed td.when { white-space: nowrap; color: var(--muted); }
+.cust-row { cursor: pointer; } .cust-row:hover td { background: var(--soft); }
+.msgbox { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
+.feed td:nth-child(2), .feed td:nth-child(3) { white-space: nowrap; }

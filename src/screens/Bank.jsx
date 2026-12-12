@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { statementInfo, nameOf, bankLedger } from '../lib/calc'
 import { money, shortDate, round2, todayStr } from '../lib/dates'
-import { Card, Tile, Field, useResult, Empty } from '../components'
+import { Card, Tile, Field, useResult, Empty, ReverseLink, ExportButton } from '../components'
 
 function BankEntry() {
   const res = useResult()
@@ -34,11 +34,11 @@ function Ledger({ s }) {
   const rows = bankLedger(s)
   const shown = rows.slice(-120).reverse()
   return (
-    <Card title="Bank ledger" right={`${rows.length} entries, newest first`}>
+    <Card title="Bank ledger" right={<span className="row" style={{ gap: 10 }}>{rows.length} entries, newest first <ExportButton name="bank-ledger" rows={rows} columns={[['Date', (m) => m.date], ['Type', (m) => m.type], ['Details', (m) => m.note], ['In', (m) => m.inn || ''], ['Out', (m) => m.out || ''], ['Balance', (m) => m.running]]} /></span>}>
       {shown.length ? (
         <div className="tw"><table>
-          <thead><tr><th>Date</th><th>Type</th><th>Details</th><th className="num">In</th><th className="num">Out</th><th className="num">Balance</th></tr></thead>
-          <tbody>{shown.map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.type}</td><td>{m.note}</td><td className="num">{m.inn ? money(m.inn) : ''}</td><td className="num">{m.out ? money(m.out) : ''}</td><td className="num">{money(m.running)}</td></tr>)}</tbody>
+          <thead><tr><th>Date</th><th>Type</th><th>Details</th><th className="num">In</th><th className="num">Out</th><th className="num">Balance</th><th /></tr></thead>
+          <tbody>{shown.map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.type}</td><td>{m.note}</td><td className="num">{m.inn ? money(m.inn) : ''}</td><td className="num">{m.out ? money(m.out) : ''}</td><td className="num">{money(m.running)}</td><td><ReverseLink s={s} entry={m} /></td></tr>)}</tbody>
         </table></div>
       ) : <Empty>No bank entries yet.</Empty>}
     </Card>

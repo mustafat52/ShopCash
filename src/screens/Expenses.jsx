@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { balance, nameOf, ACCT_NAME } from '../lib/calc'
 import { todayStr, money, shortDate, monthStart, round2 } from '../lib/dates'
-import { Card, Field, useResult, Empty } from '../components'
+import { Card, Field, useResult, Empty, ReverseLink, ExportButton } from '../components'
 
 export const CATEGORIES = ['Direct', 'Indirect', 'Miscellaneous', 'Daily']
 
@@ -42,12 +42,12 @@ export default function Expenses({ s }) {
           <div key={x.c} className="tile sm"><div className="lab">{x.c}, this month</div><div className="val">{money(x.v)}</div></div>
         ))}
       </div>
-      <Card title="All expenses" right={`${rows.length} entries`}>
+      <Card title="All expenses" right={<span className="row" style={{ gap: 10 }}>{rows.length} entries <ExportButton name="expenses" rows={rows} columns={[['Date', (m) => m.date], ['Category', (m) => m.category || 'Indirect'], ['Description', (m) => m.note], ['Paid from', (m) => nameOf(m.from)], ['Amount', (m) => m.amount], ['Entered by', (m) => m.by]]} /></span>}>
         {rows.length ? (
           <div className="tw"><table>
-            <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Paid from</th><th className="num">Amount</th></tr></thead>
+            <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Paid from</th><th className="num">Amount</th><th /></tr></thead>
             <tbody>{rows.slice(0, 80).map((m) => (
-              <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.category || 'Indirect'}</td><td>{m.note}</td><td>{nameOf(m.from)}</td><td className="num">{money(m.amount)}</td></tr>
+              <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.category || 'Indirect'}</td><td>{m.note}</td><td>{nameOf(m.from)}</td><td className="num">{money(m.amount)}</td><td><ReverseLink s={s} entry={m} /></td></tr>
             ))}</tbody>
           </table></div>
         ) : <Empty>No expenses yet.</Empty>}

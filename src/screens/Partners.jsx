@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { partnerBalances, balance, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate } from '../lib/dates'
-import { Card, Field, Tabs, useResult, Empty } from '../components'
+import { Card, Field, Tabs, useResult, Empty, ReverseLink } from '../components'
 
 function OpeningCell({ p }) {
   const res = useResult()
@@ -62,9 +62,9 @@ export default function Partners({ s }) {
       <Card title="All entries">
         {rows.length ? (
           <div className="tw"><table>
-            <thead><tr><th>Date</th><th>Partner</th><th>Type</th><th>Note</th><th>Money moved</th><th>Entered by</th><th className="num">Amount</th></tr></thead>
+            <thead><tr><th>Date</th><th>Partner</th><th>Type</th><th>Note</th><th>Money moved</th><th>Entered by</th><th className="num">Amount</th><th /></tr></thead>
             <tbody>{rows.slice(0, 80).map((m) => (
-              <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.partner === 'ownerA' ? 'Yusuf' : 'Hunaid'}</td><td>{m.kind === 'repay' ? 'Repayment' : 'Withdrawal'}</td><td>{m.note}</td><td>{nameOf(m.from)} to {nameOf(m.to)}</td><td>{m.by}</td><td className="num">{money(m.amount)}</td></tr>
+              <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.partner === 'ownerA' ? 'Yusuf' : 'Hunaid'}</td><td>{m.kind === 'repay' ? 'Repayment' : 'Withdrawal'}</td><td>{m.note}</td><td>{nameOf(m.from)} to {nameOf(m.to)}</td><td>{m.by}</td><td className="num">{money(m.amount)}</td><td><ReverseLink s={s} entry={m} /></td></tr>
             ))}</tbody>
           </table></div>
         ) : <Empty>No entries yet.</Empty>}

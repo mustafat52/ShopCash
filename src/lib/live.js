@@ -32,14 +32,20 @@ async function loadOwner() {
     fetchAll('invoices', 'id'), fetchAll('bills', 'id'), fetchAll('movements', 'id'), fetchAll('allocations', 'id'),
     fetchAll('statement_lines', 'id'), fetchAll('closed_days', 'date'), fetchAll('loans', 'id'), fetchAll('loan_payments', 'loan_id'), fetchAll('settings', 'key'), fetchAll('partners', 'acct'), fetchAll('actuals', 'month'),
   ])
+  // A cancelled sale or bill, and an entry that was reversed together with its cancelling twin, no longer exist as far as the screens
+  // are concerned. They stay in the database (and in the Activity log) so nothing is ever lost.
+  const reversedIds = new Set(mov.filter((m) => m.reversal_of).map((m) => m.reversal_of))
+  const liveMov = mov.filter((m) => !m.reversal_of && !reversedIds.has(m.id))
+  const liveInv = inv.filter((i) => !i.voided_at)
+  const liveBills = bills.filter((b) => !b.voided_at)
   const allocBy = {}
   for (const a of al) (allocBy[a.movement_id] ||= []).push({ type: a.invoice_id ? 'invoice' : 'bill', id: a.invoice_id || a.bill_id, amount: num(a.amount) })
   const closedDays = {}
   for (const c of cd) closedDays[c.date] = { by: c.closed_by, expected: num(c.expected), counted: num(c.counted), diff: num(c.diff), reason: c.reason, uncounted: !!c.uncounted }
   return {
-    invoices: inv.map((i) => ({ id: i.id, no: i.no, date: i.date, customer: i.customer, type: i.type, amount: num(i.amount), terms: i.terms, discount: num(i.discount), discountDate: i.discount_date, remarks: i.remarks })),
-    bills: bills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
-    movements: mov.map((m) => ({ id: m.id, date: m.date, from: m.from_acct, to: m.to_acct, amount: num(m.amount), kind: m.kind, note: m.note, category: m.category || undefined, by: m.by_name || '', method: m.method || '', partner: m.partner || '', refLoan: m.ref_loan, alloc: allocBy[m.id] || [] })),
+    invoices: liveInv.map((i) => ({ id: i.id, no: i.no, date: i.date, customer: i.customer, type: i.type, amount: num(i.amount), terms: i.terms, discount: num(i.discount), discountDate: i.discount_date, remarks: i.remarks })),
+    bills: liveBills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
+    movements: liveMov.map((m) => ({ id: m.id, date: m.date, from: m.from_acct, to: m.to_acct, amount: num(m.amount), kind: m.kind, note: m.note, category: m.category || undefined, by: m.by_name || '', method: m.method || '', partner: m.partner || '', refLoan: m.ref_loan, alloc: allocBy[m.id] || [] })),
     statement: st.map((l) => ({ id: l.id, date: l.date, desc: l.descr, in: num(l.money_in), out: num(l.money_out), movementId: l.movement_id })),
     statementOpening: num(settings.find((x) => x.key === 'statement_opening')?.value || 0),
     closedDays,
@@ -180,6 +186,14 @@ export const actions = {
   setLoanContingent: (a) => rpc('set_loan_contingent', { p_loan_id: a.loanId, p_amount: a.amount || 0 }),
   saveSettings: (obj) => rpc('save_settings', { p: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, String(v ?? '')])) }),
   saveActual: (a) => rpc('save_actual', { p_month: a.month, p_sales: a.sales === '' || a.sales == null ? null : Number(a.sales), p_gp: a.gp === '' || a.gp == null ? null : Number(a.gp) }),
+  reverseEntry: (a) => (String(a.reason || '').trim() ? rpc('reverse_entry', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
+  voidSale: (a) => (String(a.reason || '').trim() ? rpc('void_sale', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
+  voidBill: (a) => (String(a.reason || '').trim() ? rpc('void_bill', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
+  async activityFeed() {
+    if (!navigator.onLine) return { error: 'You are offline.' }
+    const { data, error } = await sb.rpc('activity_feed', { p_limit: 400 })
+    return error ? { error: error.message } : { ok: true, data }
+  },
   autoMatch: () => rpc('auto_match', {}),
   recordFromLine: (id, kind) => rpc('record_from_line', { p_line_id: id, p_kind: kind }),
   async importStatement(text) {

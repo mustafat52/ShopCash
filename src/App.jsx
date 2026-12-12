@@ -17,17 +17,19 @@ import Partners from './screens/Partners'
 import Daily from './screens/Daily'
 import Actions from './screens/Actions'
 import Planning from './screens/Planning'
+import Customers from './screens/Customers'
+import Activity from './screens/Activity'
 import { usePwa, OfflineBar, InstallHint } from './pwa'
 import PageGuide from './guides'
 
 const GROUPS = [
   { title: '', items: [['dashboard', 'Dashboard'], ['actions', 'Action items']] },
-  { title: 'Daily work', items: [['sales', 'Sales'], ['purchases', 'Purchases'], ['expenses', 'Expenses'], ['custody', 'Cash with owners'], ['dayclose', 'Close the day']] },
+  { title: 'Daily work', items: [['sales', 'Sales'], ['customers', 'Customers'], ['purchases', 'Purchases'], ['expenses', 'Expenses'], ['custody', 'Cash with owners'], ['dayclose', 'Close the day']] },
   { title: 'Money', items: [['bank', 'Bank'], ['daily', 'Daily cash flow'], ['loans', 'Loans'], ['partners', 'Partner withdrawals']] },
   { title: 'Review', items: [['reports', 'Reports'], ['planning', 'Planning']] },
-  { title: 'Settings', items: [['setup', 'Setup']] },
+  { title: 'Settings', items: [['setup', 'Setup'], ['activity', 'Activity log']] },
 ]
-const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, partners: Partners, loans: Loans, reports: Reports, planning: Planning, setup: Setup }
+const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, partners: Partners, loans: Loans, reports: Reports, planning: Planning, setup: Setup, customers: Customers, activity: Activity }
 
 const useWide = () => {
   const [w, setW] = useState(() => window.innerWidth > 760)

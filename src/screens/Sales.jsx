@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions, allocateOldestFirst, nextInvoiceNo } from '../lib/data'
 import { invoicesView, searchTotals, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
-import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty } from '../components'
+import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty, ReasonDialog, ReverseLink, ExportButton } from '../components'
+import { printPage, html, copyText, reminderText } from '../lib/export'
 
 /** One form, one entry: records the sale and the money received. Used by owners and the accountant. */
 export function SaleForm({ s, fixedDate = false, onSaved }) {
@@ -126,6 +127,24 @@ export function DiscountCell({ kind, item }) {
   )
 }
 
+/** A clean printed invoice. The shop name and contact line come from Setup. */
+export function printInvoice(s, inv, payments) {
+  const shop = html(s.settings?.shop_name || 'Invoice'), contact = html(s.settings?.shop_contact || '')
+  const rows = payments.map(({ m, a }) => `<tr><td>${html(shortDate(m.date))}</td><td>${html(nameOf(m.to))}${m.method ? ', ' + html(m.method.toLowerCase()) : ''}</td><td class="num">${html(money(a))}</td></tr>`).join('')
+  const owed = inv.balance > 0.005
+  const body = `<div class="top"><div><h1>${shop}</h1><div class="muted">${contact}</div></div><div style="text-align:right"><div class="big">Invoice ${html(inv.no)}</div><div class="muted">${html(shortDate(inv.date))}</div></div></div>
+    <div class="box"><div class="muted">Billed to</div><div class="big" style="font-size:17px">${html(inv.customer)}</div>${inv.type === 'Credit' ? `<div class="muted">Credit terms ${inv.terms} days, due ${html(shortDate(inv.due))}</div>` : `<div class="muted">${html(inv.type)} sale</div>`}</div>
+    <table><tbody><tr><td>Invoice amount</td><td class="num">${html(money(inv.amount))}</td></tr>
+    ${inv.discount ? `<tr><td>Discount</td><td class="num">- ${html(money(inv.discount))}</td></tr>` : ''}
+    <tr><td>Received</td><td class="num">- ${html(money(inv.paid))}</td></tr>
+    <tr class="tot"><td>${owed ? 'Balance to pay' : 'Balance'}</td><td class="num">${html(money(inv.balance))}</td></tr></tbody></table>
+    ${!owed ? '<p><span class="paid">PAID IN FULL</span></p>' : ''}
+    ${payments.length ? `<h2>Payments received</h2><table><thead><tr><th>Date</th><th>Received into</th><th class="num">Amount</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+    ${inv.remarks ? `<h2>Remarks</h2><div>${html(inv.remarks)}</div>` : ''}
+    <div class="foot">Thank you for your business.</div>`
+  return printPage(`Invoice ${inv.no}`, body)
+}
+
 /** One invoice in full: details, the payments received against it, and (while money is still owed) receive a payment or give a discount. */
 export function InvoicePanel({ s, id, onClose }) {
   const res = useResult()
@@ -133,6 +152,7 @@ export function InvoicePanel({ s, id, onClose }) {
   const today = todayStr()
   const [f, setF] = useState({ amount: '', date: today, mode: 'Cash', method: 'Transfer' })
   const first = useRef(null)
+  const [cancelling, setCancelling] = useState(false)
   useEffect(() => {
     first.current?.focus()
     const k = (e) => { if (e.key === 'Escape') onClose() }
@@ -157,7 +177,7 @@ export function InvoicePanel({ s, id, onClose }) {
       <div className="modal wide" role="dialog" aria-modal="true" aria-labelledby="ip-title">
         <div className="row between" style={{ alignItems: 'flex-start' }}>
           <div><h2 id="ip-title" style={{ margin: 0 }}>Invoice {inv.no}, {inv.customer}</h2><div className="muted small">{shortDate(inv.date)} · {inv.type}{inv.type === 'Credit' ? `, ${inv.terms} days` : ''}</div></div>
-          <div className="row"><StatusPill status={inv.status} /><button type="button" className="btn sm" ref={first} onClick={onClose}>Close</button></div>
+          <div className="row"><StatusPill status={inv.status} /><button type="button" className="btn sm" onClick={() => { if (!printInvoice(s, inv, payments)) res({ error: 'Your browser blocked the print window. Allow pop-ups for this site and try again.' }) }}>Print invoice</button><button type="button" className="btn sm" ref={first} onClick={onClose}>Close</button></div>
         </div>
 
         <div className="invcard" style={{ marginTop: 14 }}>
@@ -171,11 +191,21 @@ export function InvoicePanel({ s, id, onClose }) {
         <h3 style={{ margin: '16px 0 6px', fontSize: 14 }}>Payments received</h3>
         {payments.length ? (
           <div className="tw"><table>
-            <thead><tr><th>Date</th><th>Into</th><th>By</th><th>Note</th><th className="num">Amount</th></tr></thead>
-            <tbody>{payments.map(({ m, a }) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{nameOf(m.to)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td>{m.by}</td><td className="muted">{m.note}</td><td className="num">{money(a)}</td></tr>)}</tbody>
+            <thead><tr><th>Date</th><th>Into</th><th>By</th><th>Note</th><th className="num">Amount</th><th /></tr></thead>
+            <tbody>{payments.map(({ m, a }) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{nameOf(m.to)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td>{m.by}</td><td className="muted">{m.note}</td><td className="num">{money(a)}</td><td><ReverseLink s={s} entry={m} label="Reverse" /></td></tr>)}</tbody>
           </table></div>
         ) : <div className="muted">Nothing received yet.</div>}
 
+        {owed && (() => {
+          const msg = reminderText(s.settings?.shop_name || '', inv.customer, [inv], today)
+          return (
+            <div className="row" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
+              <span className="muted small" style={{ flex: 1 }}>Remind the customer about this invoice</span>
+              <button type="button" className="btn sm" onClick={async () => res((await copyText(msg)) ? {} : { error: 'Could not copy.' }, 'Reminder copied.')}>Copy reminder</button>
+              <a className="btn sm" href={'https://wa.me/?text=' + encodeURIComponent(msg)} target="_blank" rel="noreferrer">Open in WhatsApp</a>
+            </div>
+          )
+        })()}
         {owed ? (
           <form className="stack" onSubmit={save} style={{ marginTop: 16 }}>
             <h3 style={{ margin: 0, fontSize: 14 }}>Receive a payment on this invoice</h3>
@@ -191,7 +221,13 @@ export function InvoicePanel({ s, id, onClose }) {
               <button type="submit" className="btn primary" disabled={!(amt > 0) || tooMuch}>Save payment</button>
             </div>
           </form>
-        ) : <div className="callout" style={{ marginTop: 16 }}><span>This invoice is settled, so it is locked. Amounts and discounts on a paid invoice cannot be changed.</span></div>}
+        ) : <div className="callout" style={{ marginTop: 16 }}><span>This invoice is settled, so it is locked. Amounts and discounts on a paid invoice cannot be changed. If it was entered by mistake, cancel the sale below.</span></div>}
+        {s.user?.role === 'owner' && <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          <button type="button" className="linkbtn" onClick={() => setCancelling(true)}>Cancel this sale (entered by mistake)</button>
+        </div>}
+        {cancelling && <ReasonDialog title={`Cancel invoice ${inv.no}?`} confirmLabel="Cancel the sale"
+          text={`The sale of ${money(inv.amount)} to ${inv.customer} is removed from the books${payments.length ? ' and the payments received on it are reversed (the money goes back out of the till or bank)' : ''}. The invoice number cannot be used again.`}
+          onConfirm={(reason) => actions.voidSale({ id: inv.id, reason })} onClose={() => { setCancelling(false) }} />}
       </div>
     </div>
   )
@@ -313,7 +349,7 @@ export default function Sales({ s }) {
       <div className="topbar"><div><h1>Sales register</h1><div className="muted">Every sale, what was received, and what is still owed</div></div></div>
       <SaleForm s={s} />
       <ReceivePayment s={s} />
-      <Card title="Search and follow up">
+      <Card title="Search and follow up" right={<ExportButton name="sales" rows={rows} columns={[['Date', (i) => i.date], ['Invoice', (i) => i.no], ['Customer', (i) => i.customer], ['Type', (i) => i.type], ['Amount', (i) => i.amount], ['Received', (i) => i.paid], ['Discount', (i) => i.discount || 0], ['Balance', (i) => i.balance], ['Due', (i) => i.due], ['Status', (i) => i.status], ['Remarks', (i) => i.remarks]]} />}>
         <div className="find">
           <input type="search" placeholder="Search by customer name or invoice no." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search sales" />
           <div className="chips" role="group" aria-label="Filter by status">

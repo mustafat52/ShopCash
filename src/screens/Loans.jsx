@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { loanSummary, balance } from '../lib/calc'
 import { todayStr, money, showDate } from '../lib/dates'
-import { Card, Tile, Field, Tabs, useResult, Pill } from '../components'
+import { Card, Tile, Field, Tabs, useResult, Pill, ReverseLink } from '../components'
 
 function LumpLoan({ l }) {
   const res = useResult()
@@ -46,7 +46,7 @@ function InstallmentLoan({ s, l }) {
           <tbody>{l.schedule.map((x) => (
             <tr key={x.n}><td>{x.n}</td><td>{showDate(x.due)}</td><td className="num">{money(x.amount)}</td>
               <td>{x.paid ? <Pill kind="ok">Paid{x.paidOn ? ` ${showDate(x.paidOn)}` : ''}</Pill> : x.status === 'OVERDUE' ? <Pill kind="bad">Overdue</Pill> : x.status === 'Due soon' ? <Pill kind="warn">Due soon</Pill> : <Pill kind="info">Upcoming</Pill>}</td>
-              <td>{!x.paid && x.n === next?.n && <button className="btn sm" onClick={async () => res(await actions.payInstallment({ loanId: l.id, n: x.n, from, date: t }), `Installment ${x.n} paid.`)}>Pay now</button>}</td></tr>
+              <td>{x.paid && x.movementId && <ReverseLink s={s} entry={s.movements.find((m) => m.id === x.movementId)} label="Undo" />}{!x.paid && x.n === next?.n && <button className="btn sm" onClick={async () => res(await actions.payInstallment({ loanId: l.id, n: x.n, from, date: t }), `Installment ${x.n} paid.`)}>Pay now</button>}</td></tr>
           ))}</tbody></table></div>
       </Card>
     </div>

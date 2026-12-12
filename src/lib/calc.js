@@ -225,7 +225,7 @@ export function loanSchedule(loan) {
     const p = loan.paid[n]
     const due = loan.dues[i]
     const d = diffDays(due, todayStr())
-    return { n, due, amount: loan.installment, paid: !!p, paidOn: p?.date || null, status: p ? 'Paid' : d < 0 ? 'OVERDUE' : d <= 7 ? 'Due soon' : 'Upcoming' }
+    return { n, due, amount: loan.installment, paid: !!p, paidOn: p?.date || null, movementId: p?.movementId || null, status: p ? 'Paid' : d < 0 ? 'OVERDUE' : d <= 7 ? 'Due soon' : 'Upcoming' }
   })
 }
 

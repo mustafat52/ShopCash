@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { todayStr } from '../lib/dates'
 import { Card, Field, useResult } from '../components'
+import { downloadBackup } from '../lib/export'
 
 export default function Setup({ s }) {
   const res = useResult()
@@ -12,9 +13,17 @@ export default function Setup({ s }) {
   const [bil, setBil] = useState('')
   const [pa, setPa] = useState({ ownerA: String(s.partners?.ownerA || ''), ownerB: String(s.partners?.ownerB || '') })
   const n = (x) => parseFloat(x) || 0
+  const [shop, setShop] = useState({ name: s.settings?.shop_name || '', contact: s.settings?.shop_contact || '' })
   return (
     <>
       <div className="topbar"><div><h1>Setup</h1><div className="muted">One-time start of the real books. Do these in order, once.</div></div></div>
+      <Card title="Shop details" right="Printed on invoices and statements, and used in reminder messages">
+        <div className="fgrid">
+          <Field label="Shop name" id="sh-n"><input id="sh-n" value={shop.name} onChange={(e) => setShop({ ...shop, name: e.target.value })} /></Field>
+          <Field label="Address and phone (one line)" id="sh-c"><input id="sh-c" value={shop.contact} onChange={(e) => setShop({ ...shop, contact: e.target.value })} /></Field>
+          <div className="field"><label>&nbsp;</label><button className="btn primary" onClick={async () => res(await actions.saveSettings({ shop_name: shop.name.trim(), shop_contact: shop.contact.trim() }), 'Shop details saved.')}>Save shop details</button></div>
+        </div>
+      </Card>
       <Card title="1. Opening balances" right={done ? 'Already set' : 'Cash and bank as they are on the start date'}>
         <form className="stack" onSubmit={async (e) => { e.preventDefault(); res(await actions.setupOpening({ date: o.date, till: n(o.till), bank: n(o.bank), stmtOpen: n(o.stmtOpen) || n(o.bank) }), 'Opening balances saved.') }}>
           <div className="fgrid">
@@ -48,6 +57,13 @@ export default function Setup({ s }) {
         </div>
       </Card>
       <Card title="5. Loans"><div className="muted">Add loans, with their installments already paid, on the Loans screen.</div></Card>
+      <Card title="Backup" right="A copy of the books outside the system">
+        <div className="stack">
+          <div className="muted">Downloads every sale, bill, money entry, loan and setting as one file you can keep. Do it at the end of each month, or before any big change. Every list also has an Export to Excel button for the rows you are looking at.</div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" onClick={() => { downloadBackup(s); res({}, 'Backup file downloaded.') }}>Download a full backup</button></div>
+          <div className="muted small">The database itself is also backed up by Supabase. Check under Project Settings, Database, Backups in your Supabase project that it is switched on for your plan.</div>
+        </div>
+      </Card>
     </>
   )
 }
