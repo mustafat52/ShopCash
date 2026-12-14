@@ -31,7 +31,7 @@ create table if not exists public.invoices (
   no text not null unique,
   date date not null,
   customer text not null,
-  type text not null check (type in ('Cash','POS','Credit')),
+  type text not null check (type in ('Cash','POS','Bank','Credit')),
   amount numeric(14,2) not null check (amount > 0),
   terms int not null default 0 check (terms >= 0),
   created_by uuid references public.profiles(id),
@@ -1121,6 +1121,176 @@ begin
       ) u order by at desc limit greatest(least(coalesce(p_limit, 300), 1000), 1)
     ) q), '[]'::jsonb);
 end $$;
+
+-- ---------------------------------------------------------------- v5: bank sales, one name per customer/supplier, owners pay suppliers, no partner withdrawals
+-- Sale types: Cash, POS (card), Bank (transfer or cheque), Credit.
+do $$ declare c text; begin
+  for c in select conname from pg_constraint where conrelid = 'public.invoices'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%Cash%POS%' loop
+    execute format('alter table public.invoices drop constraint %I', c);
+  end loop;
+  alter table public.invoices add constraint invoices_type_check check (type in ('Cash','POS','Bank','Credit'));
+end $$;
+
+-- One spelling per person. "marina fitout", " Marina  Fitout " and "Marina Fitout" are the same customer, and the first spelling wins.
+-- A sale with no name (or the old "Walk-in") is a "Cash customer".
+create or replace function private.canon_name(p_kind text, p_name text) returns text
+language plpgsql stable as $$
+declare v text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'); v_hit text;
+begin
+  if p_kind = 'customer' then
+    if v = '' or lower(v) in ('walk-in', 'walk in', 'walkin', 'cash customer') then return 'Cash customer'; end if;
+    select customer into v_hit from public.invoices where lower(regexp_replace(trim(customer), '\s+', ' ', 'g')) = lower(v) order by id limit 1;
+  else
+    select supplier into v_hit from public.bills where lower(regexp_replace(trim(supplier), '\s+', ' ', 'g')) = lower(v) order by id limit 1;
+  end if;
+  return coalesce(v_hit, v);
+end $$;
+
+update public.invoices set customer = 'Cash customer' where lower(trim(customer)) in ('walk-in', 'walk in', 'walkin');
+
+create or replace function public.add_sale(
+  p_date date, p_no text, p_customer text, p_type text, p_amount numeric, p_terms int, p_received numeric, p_mode text,
+  p_remarks text default '', p_discount numeric default 0, p_method text default null
+) returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_id bigint; v_mid bigint; v_rec numeric := round(coalesce(p_received, 0), 2); v_amt numeric := round(p_amount, 2); v_disc numeric := round(coalesce(p_discount, 0), 2);
+        v_name text := private.canon_name('customer', p_customer); v_bank boolean := (p_type in ('POS','Bank') or p_mode = 'Bank');
+begin
+  perform private.require_user();
+  if private.my_role() = 'accountant' and p_date <> private.shop_today() then raise exception 'You can record sales for today only.'; end if;
+  if coalesce(v_amt, 0) <= 0 then raise exception 'Enter the sale amount.'; end if;
+  if p_type not in ('Cash','POS','Bank','Credit') then raise exception 'Choose a sale type.'; end if;
+  if v_disc < 0 or v_rec < 0 then raise exception 'Amounts cannot be negative.'; end if;
+  if v_rec + v_disc > v_amt + 0.005 then raise exception 'Amount received plus discount is more than the sale amount.'; end if;
+  if v_rec + v_disc < v_amt - 0.005 then
+    if p_type <> 'Credit' then raise exception 'A sale that is not paid in full must be recorded as Credit.'; end if;
+    if v_name = 'Cash customer' then raise exception 'Enter the customer''s name. A sale that is not paid in full has to be followed up by name.'; end if;
+  end if;
+  if p_date > private.shop_today() then raise exception 'The date cannot be in the future.'; end if;
+  if exists (select 1 from public.closed_days where date = p_date) then raise exception 'That day is closed. An owner must reopen it first.'; end if;
+  if exists (select 1 from public.invoices where no = trim(p_no)) then raise exception 'Invoice % already exists.', p_no; end if;
+  insert into public.invoices(no, date, customer, type, amount, terms, remarks, discount, discount_date, created_by)
+  values (trim(p_no), p_date, v_name, p_type, v_amt, case when p_type = 'Credit' then coalesce(p_terms, 0) else 0 end,
+          coalesce(p_remarks, ''), v_disc, case when v_disc > 0 then p_date end, auth.uid())
+  returning id into v_id;
+  if v_rec > 0.005 then
+    v_mid := private.add_movement(p_date, 'customer', case when v_bank then 'bank' else 'till' end, v_rec, 'receipt',
+                                  p_type || ' sale ' || trim(p_no) || ', ' || v_name, null,
+                                  case when p_type = 'POS' then 'POS' when v_bank then coalesce(p_method, 'Transfer') end);
+    insert into public.allocations(movement_id, invoice_id, amount) values (v_mid, v_id, v_rec);
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.add_bill(p_date date, p_no text, p_supplier text, p_amount numeric, p_terms int, p_pdc date,
+  p_supplier_inv text default '', p_remarks text default '', p_discount numeric default 0)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_id bigint; v_disc numeric := round(coalesce(p_discount, 0), 2); v_name text := private.canon_name('supplier', p_supplier);
+begin
+  perform private.require_owner();
+  if v_name = '' then raise exception 'Enter a supplier name.'; end if;
+  if coalesce(p_amount, 0) <= 0 then raise exception 'Enter the bill amount.'; end if;
+  if v_disc < 0 or v_disc > p_amount then raise exception 'The discount cannot be more than the bill amount.'; end if;
+  if exists (select 1 from public.bills where no = trim(p_no)) then raise exception 'Bill % already exists.', p_no; end if;
+  insert into public.bills(no, date, supplier, amount, terms, pdc_date, supplier_inv, remarks, discount, discount_date, created_by)
+  values (trim(p_no), p_date, v_name, round(p_amount, 2), coalesce(p_terms, 0), p_pdc, coalesce(p_supplier_inv, ''), coalesce(p_remarks, ''),
+          v_disc, case when v_disc > 0 then p_date end, auth.uid()) returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.import_open_invoices(p jsonb) returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare x jsonb; n int := 0;
+begin
+  perform private.require_owner();
+  for x in select * from jsonb_array_elements(p) loop
+    if exists (select 1 from public.invoices where no = x->>'no') then raise exception 'Invoice % already exists.', x->>'no'; end if;
+    insert into public.invoices(no, date, customer, type, amount, terms, created_by)
+    values (x->>'no', (x->>'date')::date, private.canon_name('customer', x->>'customer'), 'Credit', round((x->>'amount')::numeric, 2), coalesce((x->>'terms')::int, 0), auth.uid());
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+create or replace function public.import_open_bills(p jsonb) returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare x jsonb; n int := 0;
+begin
+  perform private.require_owner();
+  for x in select * from jsonb_array_elements(p) loop
+    if exists (select 1 from public.bills where no = x->>'no') then raise exception 'Bill % already exists.', x->>'no'; end if;
+    insert into public.bills(no, date, supplier, amount, terms, pdc_date, created_by)
+    values (x->>'no', (x->>'date')::date, private.canon_name('supplier', x->>'supplier'), round((x->>'amount')::numeric, 2), coalesce((x->>'terms')::int, 0), nullif(x->>'pdc', '')::date, auth.uid());
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Paying suppliers: from the bank, the till, or cash an owner is carrying (ownerA = Yusuf, ownerB = Hunaid).
+create or replace function public.pay_bills(p_date date, p_supplier text, p_amount numeric, p_from text, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_left numeric := round(p_amount, 2); v_owed numeric; v_mid bigint; r record; v_use numeric;
+begin
+  perform private.require_owner();
+  if p_from not in ('till','bank','ownerA','ownerB') then raise exception 'Pay from the bank, the till or an owner''s cash.'; end if;
+  select coalesce(sum(balance), 0) into v_owed from private.bill_bal where supplier = p_supplier and balance > 0.005;
+  if v_owed <= 0.005 then raise exception 'Nothing to allocate this payment to.'; end if;
+  if v_left > v_owed + 0.005 then raise exception 'You only owe % to this supplier. Lower the amount.', to_char(v_owed, 'FM999,999,990.00'); end if;
+  v_mid := private.add_movement(p_date, p_from, 'supplier', v_left, 'payment',
+    'Payment to ' || p_supplier || case p_from when 'ownerA' then ' (from Yusuf''s cash)' when 'ownerB' then ' (from Hunaid''s cash)' else '' end, null,
+    case when p_from = 'bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, balance from private.bill_bal where supplier = p_supplier and balance > 0.005 order by due, id loop
+    exit when v_left <= 0.005;
+    v_use := least(v_left, r.balance);
+    insert into public.allocations(movement_id, bill_id, amount) values (v_mid, r.id, v_use);
+    v_left := round(v_left - v_use, 2);
+  end loop;
+  return v_mid;
+end $$;
+
+create or replace function public.pay_bills_manual(p_date date, p_supplier text, p_from text, p_lines jsonb, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare r record; v_bal numeric; v_total numeric := 0; v_mid bigint;
+begin
+  perform private.require_owner();
+  if p_from not in ('till','bank','ownerA','ownerB') then raise exception 'Pay from the bank, the till or an owner''s cash.'; end if;
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    select balance into v_bal from private.bill_bal where id = r.id and supplier = p_supplier;
+    if v_bal is null then raise exception 'A bill does not belong to this supplier.'; end if;
+    if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the bill balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
+    v_total := v_total + r.amt;
+  end loop;
+  if v_total <= 0.005 then raise exception 'Enter an amount for at least one bill.'; end if;
+  v_mid := private.add_movement(p_date, p_from, 'supplier', v_total, 'payment',
+    'Payment to ' || p_supplier || case p_from when 'ownerA' then ' (from Yusuf''s cash)' when 'ownerB' then ' (from Hunaid''s cash)' else '' end, null,
+    case when p_from = 'bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    insert into public.allocations(movement_id, bill_id, amount) values (v_mid, r.id, r.amt);
+  end loop;
+  return v_mid;
+end $$;
+
+-- Cash an owner carries must end up banked, returned to the till, spent on the business or paid to a supplier.
+-- "Kept personally" is gone. Partner withdrawals are no longer tracked (old entries stay in the books untouched).
+create or replace function public.move_cash(p_date date, p_kind text, p_owner text, p_amount numeric, p_note text, p_category text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_from text; v_to text; v_label text; v_name text;
+begin
+  perform private.require_owner();
+  if p_kind <> 'withdraw' and p_owner not in ('ownerA','ownerB') then raise exception 'Choose an owner.'; end if;
+  v_name := case p_owner when 'ownerA' then 'Yusuf' else 'Hunaid' end;
+  case p_kind
+    when 'take'     then v_from := 'till';    v_to := p_owner;   v_label := v_name || ' took cash';
+    when 'deposit'  then v_from := p_owner;   v_to := 'bank';    v_label := v_name || ' cash deposit';
+    when 'return'   then v_from := p_owner;   v_to := 'till';    v_label := v_name || ' returned cash to till';
+    when 'spend'    then v_from := p_owner;   v_to := 'expense'; v_label := v_name || ' spent on business';
+    when 'withdraw' then v_from := 'bank';    v_to := 'till';    v_label := 'Cash withdrawal for till';
+    else raise exception 'Unknown cash movement.';
+  end case;
+  return private.add_movement(p_date, v_from, v_to, p_amount, p_kind,
+    case when coalesce(p_note, '') <> '' then v_label || ': ' || p_note else v_label end,
+    case when p_kind = 'spend' then coalesce(nullif(p_category, ''), 'Miscellaneous') end);
+end $$;
+
+drop function if exists public.partner_move(date, text, text, numeric, text, text);
+drop function if exists public.set_partner_opening(text, numeric);
 
 revoke all on all tables in schema public from anon, authenticated;
 grant select on all tables in schema public to authenticated;

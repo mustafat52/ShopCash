@@ -8,7 +8,7 @@ export const configured = !!(URL && KEY)
 const sb = configured ? createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } }) : null
 const SNAP = 'shopcash-live-snapshot-v1'
 
-const empty = () => ({ v: 4, ready: false, loaded: false, stale: false, loadError: '', user: null, movements: [], invoices: [], bills: [], statement: [], statementOpening: 0, closedDays: {}, loans: [], partners: {}, actuals: {}, settings: {}, acctView: null })
+const empty = () => ({ v: 4, ready: false, loaded: false, stale: false, loadError: '', user: null, movements: [], invoices: [], bills: [], statement: [], statementOpening: 0, closedDays: {}, loans: [], actuals: {}, settings: {}, acctView: null })
 let state = empty()
 const listeners = new Set()
 const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()) }
@@ -28,9 +28,9 @@ async function fetchAll(table, order) {
 const num = (x) => Number(x)
 
 async function loadOwner() {
-  const [inv, bills, mov, al, st, cd, loans, lp, settings, partners, actuals] = await Promise.all([
+  const [inv, bills, mov, al, st, cd, loans, lp, settings, actuals] = await Promise.all([
     fetchAll('invoices', 'id'), fetchAll('bills', 'id'), fetchAll('movements', 'id'), fetchAll('allocations', 'id'),
-    fetchAll('statement_lines', 'id'), fetchAll('closed_days', 'date'), fetchAll('loans', 'id'), fetchAll('loan_payments', 'loan_id'), fetchAll('settings', 'key'), fetchAll('partners', 'acct'), fetchAll('actuals', 'month'),
+    fetchAll('statement_lines', 'id'), fetchAll('closed_days', 'date'), fetchAll('loans', 'id'), fetchAll('loan_payments', 'loan_id'), fetchAll('settings', 'key'), fetchAll('actuals', 'month'),
   ])
   // A cancelled sale or bill, and an entry that was reversed together with its cancelling twin, no longer exist as far as the screens
   // are concerned. They stay in the database (and in the Activity log) so nothing is ever lost.
@@ -54,7 +54,6 @@ async function loadOwner() {
       for (const p of lp.filter((x) => x.loan_id === l.id)) paid[p.n] = { date: p.date, movementId: p.movement_id }
       return { id: l.id, lender: l.lender, kind: l.kind, principal: num(l.principal), installment: num(l.installment), term: l.term, dateReceived: l.date_received, lumpDue: l.lump_due, contingent: num(l.contingent), repaidBefore: num(l.repaid_before), dues: Array.from({ length: l.term }, (_, i) => addMonths(l.first_due, i)), paid }
     }),
-    partners: Object.fromEntries(partners.map((x) => [x.acct, num(x.opening_due)])),
     actuals: Object.fromEntries(actuals.map((a) => [a.month, { sales: num(a.sales), gp: num(a.gross_profit) }])),
     settings: Object.fromEntries(settings.map((x) => [x.key, x.value])),
     acctView: null,
@@ -175,8 +174,6 @@ export const actions = {
   setDiscount: (a) => rpc('set_discount', { p_kind: a.kind, p_id: a.id, p_amount: a.amount || 0, p_date: a.date || null }),
   addExpense: (a) => rpc('add_expense', { p_date: a.date, p_from: a.from, p_amount: a.amount, p_category: a.category, p_note: a.note || '' }),
   moveCash: (a) => rpc('move_cash', { p_date: a.date, p_kind: a.kind, p_owner: a.owner || null, p_amount: a.amount, p_note: a.note || '', p_category: a.category || null }),
-  partnerMove: (a) => rpc('partner_move', { p_date: a.date, p_kind: a.kind, p_partner: a.partner, p_amount: a.amount, p_source: a.source, p_note: a.note || '' }),
-  setPartnerOpening: (a) => rpc('set_partner_opening', { p_partner: a.partner, p_amount: a.amount || 0 }),
   addBankEntry: (a) => rpc('add_bank_entry', { p_date: a.date, p_type: a.type, p_party: a.party || '', p_amount: a.amount, p_note: a.note || '', p_method: a.method || 'Transfer' }),
   closeDay: (a) => (Number.isNaN(a.counted) ? { error: 'Enter the cash counted.' } : rpc('close_day', { p_date: a.date, p_counted: a.counted, p_reason: a.reason || '' })),
   reopenDay: (date) => rpc('reopen_day', { p_date: date }),
@@ -219,5 +216,4 @@ export const actions = {
     return rpc('import_open_bills', { p: rows })
   },
   addLoan: (a) => rpc('add_loan', { p_lender: a.lender, p_principal: a.principal || 0, p_installment: a.installment || 0, p_term: a.term || 0, p_first_due: a.firstDue || null, p_paid: a.paid || 0, p_kind: a.kind || 'installment', p_date_received: a.dateReceived || null, p_receive_to: a.receiveTo || null, p_lump_due: a.lumpDue || null, p_contingent: a.contingent || 0, p_repaid_before: a.repaidBefore || 0 }),
-  setPartnerOpeningSetup: (a) => rpc('set_partner_opening', { p_partner: a.partner, p_amount: a.amount || 0 }),
 }

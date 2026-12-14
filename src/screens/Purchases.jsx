@@ -4,16 +4,20 @@ import { billsView, balance, searchTotals, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
 import { Card, Field, StatusPill, Tabs, Tile, useResult, Empty, ReasonDialog, ReverseLink, ExportButton } from '../components'
 import { DiscountCell } from './Sales'
+import { Settle } from './Settle'
+import { exactName, similarNames, uniqueNames } from '../lib/names'
 
 function BillForm({ s }) {
   const res = useResult()
-  const suppliers = [...new Set(s.bills.map((b) => b.supplier))]
+  const suppliers = uniqueNames(s.bills.map((b) => b.supplier))
   const blank = () => ({ date: todayStr(), no: nextBillNo(s), supplierInv: '', supplier: '', amount: '', terms: '30', pdc: '', discount: '', remarks: '' })
   const [f, setF] = useState(blank)
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
+  const matched = exactName(f.supplier, suppliers)
+  const near = f.supplier.trim() && !matched ? similarNames(f.supplier, suppliers) : []
   const submit = async (e) => {
     e.preventDefault()
-    if (res(await actions.addBill({ date: f.date, no: f.no, supplier: f.supplier, amount: parseFloat(f.amount) || 0, terms: f.terms, pdcDate: f.pdc, supplierInv: f.supplierInv, remarks: f.remarks, discount: parseFloat(f.discount) || 0 }), `Bill ${f.no} saved.`)) setF({ ...blank(), no: String(parseInt(f.no, 10) + 1) })
+    if (res(await actions.addBill({ date: f.date, no: f.no, supplier: matched || f.supplier.trim(), amount: parseFloat(f.amount) || 0, terms: f.terms, pdcDate: f.pdc, supplierInv: f.supplierInv, remarks: f.remarks, discount: parseFloat(f.discount) || 0 }), `Bill ${f.no} saved.`)) setF({ ...blank(), no: String(parseInt(f.no, 10) + 1) })
   }
   return (
     <Card title="Enter a supplier bill" right="Entering a bill moves no money. Paying it does.">
@@ -29,6 +33,7 @@ function BillForm({ s }) {
           <Field label="Discount received" id="bf-x"><input id="bf-x" inputMode="decimal" placeholder="0.00" value={f.discount} onChange={(e) => set('discount', e.target.value)} /></Field>
           <Field label="Remarks" id="bf-r"><input id="bf-r" value={f.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
         </div>
+        {near.length > 0 && <div className="callout info"><span>This supplier is new. Did you mean {near.map((n, i) => <span key={n}>{i ? ', ' : ''}<button type="button" className="linkbtn" onClick={() => set('supplier', n)}>{n}</button></span>)}? Pick it to avoid a second profile for the same supplier.</span></div>}
         <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" type="submit">Save bill</button></div>
       </form>
     </Card>
@@ -37,79 +42,28 @@ function BillForm({ s }) {
 
 function PayBills({ s }) {
   const res = useResult()
-  const open = useMemo(() => billsView(s).filter((b) => b.balance > 0.005).sort((a, b) => (a.due < b.due ? -1 : 1)), [s])
-  const [f, setF] = useState({ no: '', amount: '', from: 'bank', method: 'Transfer', date: todayStr(), how: 'one' })
-  const [lines, setLines] = useState({})
-  const bill = open.find((b) => b.no === f.no.trim()) || null          // the bill that was typed or picked
-  const typedNoMatch = f.no.trim() && !bill
-  const items = bill ? open.filter((b) => b.supplier === bill.supplier) : []
-  const owes = round2(items.reduce((a, b) => a + b.balance, 0))
-  const manualTotal = round2(Object.values(lines).reduce((a, v) => a + (parseFloat(v) || 0), 0))
-  const amt = f.how === 'choose' ? manualTotal : parseFloat(f.amount) || 0
-  const limit = f.how === 'one' ? bill?.balance ?? 0 : owes
-  const tooMuch = bill && amt > limit + 0.005
-  const preview = f.how === 'auto' ? allocateOldestFirst(items, amt) : null
-  const pick = (no) => { setF({ ...f, no, amount: '' }); setLines({}) }
-  const submit = async (e) => {
-    e.preventDefault()
-    if (!bill) return
-    const method = f.from === 'bank' ? f.method : null
-    let r
-    if (f.how === 'one') r = await actions.payBillsManual({ date: f.date, supplier: bill.supplier, from: f.from, method, lines: [{ id: bill.id, amount: amt }] })
-    else if (f.how === 'auto') r = await actions.payBills({ date: f.date, supplier: bill.supplier, amount: amt, from: f.from, method })
-    else r = await actions.payBillsManual({ date: f.date, supplier: bill.supplier, from: f.from, method, lines: items.map((b) => ({ id: b.id, amount: parseFloat(lines[b.id]) || 0 })).filter((x) => x.amount > 0) })
-    if (res(r, `Payment of ${money(amt)} recorded${f.how === 'one' ? ` against bill ${bill.no}` : ''}.`)) { setF({ ...f, amount: '', no: f.how === 'one' ? '' : f.no }); setLines({}) }
+  const all = useMemo(() => billsView(s).map((b) => ({ ...b, party: b.supplier })), [s])
+  const names = useMemo(() => uniqueNames(all.map((b) => b.supplier)), [all])
+  const [m, setM] = useState({ from: 'bank', method: 'Transfer' })
+  const have = balance(s, m.from)
+  const fromName = { bank: 'The bank', till: 'The shop till', ownerA: 'Yusuf', ownerB: 'Hunaid' }[m.from]
+  const onSave = async ({ date, party, lines, amount }) => {
+    const r = await actions.payBillsManual({ date, supplier: party, from: m.from, method: m.from === 'bank' ? m.method : null, lines })
+    return res(r, `Payment of ${money(amount)} to ${party} recorded${m.from === 'ownerA' || m.from === 'ownerB' ? `, from ${fromName}'s cash` : ''}.`)
   }
   return (
-    <Card title="Pay a supplier" right="Pick the bill you are paying. Money leaves the till or the bank in the same step.">
-      <form className="stack" onSubmit={submit}>
-        <div className="fgrid">
-          <Field label="Bill no." id="pb-n">
-            <input id="pb-n" list="open-bills" autoComplete="off" placeholder={open.length ? 'Type or pick a bill no.' : 'No open bills'} value={f.no} onChange={(e) => pick(e.target.value)} />
-            <datalist id="open-bills">{open.map((b) => <option key={b.id} value={b.no}>{`${b.supplier}, owe ${money(b.balance)}, due ${shortDate(b.due)}`}</option>)}</datalist>
-          </Field>
-          <Field label="Date" id="pb-d"><input id="pb-d" type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-          <Field label="Paid from" id="pb-f">
-            <select id="pb-f" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}>
-              <option value="bank">Bank (available {money(balance(s, 'bank'))})</option>
-              <option value="till">Shop till (available {money(balance(s, 'till'))})</option>
-            </select>
-          </Field>
-          {f.from === 'bank' && <Field label="Bank method" id="pb-x"><select id="pb-x" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
-        </div>
-
-        {typedNoMatch && <div className="callout warn"><span>No open bill has the number <b>{f.no.trim()}</b>. It may be paid already, or the number is different.</span></div>}
-        {bill && (
-          <div className="invcard">
-            <div><span className="muted small">Supplier</span><b>{bill.supplier}</b></div>
-            <div><span className="muted small">Bill {bill.no}, {shortDate(bill.date)}</span><b>{money(bill.amount)}</b></div>
-            <div><span className="muted small">Already paid{bill.discount ? ' + discount' : ''}</span><b>{money(round2(bill.paid + (bill.discount || 0)))}</b></div>
-            <div><span className="muted small">Still owed, due {shortDate(bill.due)}</span><b className="warnc">{money(bill.balance)}</b></div>
-            {items.length > 1 && <div className="muted small" style={{ gridColumn: '1 / -1' }}>We owe {bill.supplier} {money(owes)} in total across {items.length} open bills.</div>}
-          </div>
-        )}
-
-        {bill && <div className="row"><span className="muted small">Apply it to:</span><Tabs value={f.how} onChange={(how) => { setF({ ...f, how, amount: '' }); setLines({}) }} options={[['one', `Bill ${bill.no} only`], ...(items.length > 1 ? [['auto', 'Oldest first, all their bills'], ['choose', 'I choose the bills']] : [])]} /></div>}
-
-        {bill && f.how !== 'choose' && (
-          <div className="fgrid"><Field label="Amount paid (AED)" id="pb-a"><input id="pb-a" inputMode="decimal" placeholder={`Up to ${money(limit)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
-            <div className="field"><label>&nbsp;</label><button type="button" className="btn" onClick={() => setF({ ...f, amount: String(limit) })}>Fill the full balance</button></div></div>
-        )}
-        {bill && f.how === 'choose' && (
-          <div className="tw"><table>
-            <thead><tr><th>Bill</th><th>Due</th><th className="num">Balance</th><th className="num">Pay now</th><th className="num">Balance after</th></tr></thead>
-            <tbody>{items.map((b) => (
-              <tr key={b.id}><td>{b.no}</td><td>{shortDate(b.due)}</td><td className="num">{money(b.balance)}</td>
-                <td className="num"><input style={{ width: 110, textAlign: 'right' }} inputMode="decimal" aria-label={`Pay for bill ${b.no}`} value={lines[b.id] ?? ''} onChange={(e) => setLines({ ...lines, [b.id]: e.target.value })} /></td>
-                <td className="num">{money(round2(b.balance - (parseFloat(lines[b.id]) || 0)))}</td></tr>
-            ))}<tr className="total"><td colSpan={3}>Total paid</td><td className="num">{money(manualTotal)}</td><td /></tr></tbody>
-          </table></div>
-        )}
-        {f.how === 'auto' && bill && amt > 0 && preview && <div className="callout bank"><span>{preview.parts.map((p) => `Bill ${p.no}: ${money(p.amount)}`).join('   |   ')}{preview.leftover > 0.005 ? `   |   ${money(preview.leftover)} is more than owed` : ''}</span></div>}
-        {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(limit)} that is owed{f.how === 'one' ? ` on bill ${bill.no}` : ''}.</span></div>}
-        {bill && amt > 0 && !tooMuch && f.how === 'one' && <div className="muted small">After this, bill {bill.no} will owe {money(round2(bill.balance - amt))}{round2(bill.balance - amt) <= 0.005 ? ' and will be marked Paid' : ''}.</div>}
-        <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" type="submit" disabled={!bill || !(amt > 0) || tooMuch}>Save payment</button></div>
-      </form>
+    <Card title="Pay a supplier" right="Pick the supplier, see every bill, and choose which ones this payment settles">
+      <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} limit={have} limitLabel={fromName}>
+        <Field label="Paid from" id="pb-f">
+          <select id="pb-f" value={m.from} onChange={(e) => setM({ ...m, from: e.target.value })}>
+            <option value="bank">Bank (available {money(balance(s, 'bank'))})</option>
+            <option value="till">Shop till (available {money(balance(s, 'till'))})</option>
+            <option value="ownerA">Yusuf, cash he is carrying ({money(balance(s, 'ownerA'))})</option>
+            <option value="ownerB">Hunaid, cash he is carrying ({money(balance(s, 'ownerB'))})</option>
+          </select>
+        </Field>
+        {m.from === 'bank' && <Field label="Bank method" id="pb-x"><select id="pb-x" value={m.method} onChange={(e) => setM({ ...m, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
+      </Settle>
     </Card>
   )
 }
@@ -170,7 +124,7 @@ export function BillPanel({ s, id, onClose }) {
             <div className="fgrid">
               <Field label="Amount (AED)" id="bp-a"><input id="bp-a" inputMode="decimal" placeholder={`Up to ${money(bill.balance)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
               <Field label="Date" id="bp-d"><input id="bp-d" type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-              <Field label="Paid from" id="bp-f"><select id="bp-f" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="bank">Bank (available {money(balance(s, 'bank'))})</option><option value="till">Shop till (available {money(balance(s, 'till'))})</option></select></Field>
+              <Field label="Paid from" id="bp-f"><select id="bp-f" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="bank">Bank (available {money(balance(s, 'bank'))})</option><option value="till">Shop till (available {money(balance(s, 'till'))})</option><option value="ownerA">Yusuf's cash ({money(balance(s, 'ownerA'))})</option><option value="ownerB">Hunaid's cash ({money(balance(s, 'ownerB'))})</option></select></Field>
               {f.from === 'bank' && <Field label="Bank method" id="bp-x"><select id="bp-x" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
             </div>
             {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(bill.balance)} that is owed.</span></div>}

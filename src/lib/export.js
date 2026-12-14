@@ -21,7 +21,7 @@ export function downloadCsv(name, columns, rows) {
 
 /** One file with every table, so the books can be kept or restored outside the system. */
 export function downloadBackup(s) {
-  const keep = ['invoices', 'bills', 'movements', 'statement', 'closedDays', 'loans', 'partners', 'actuals', 'settings']
+  const keep = ['invoices', 'bills', 'movements', 'statement', 'closedDays', 'loans', 'actuals', 'settings']
   const data = Object.fromEntries(keep.map((k) => [k, s[k]]))
   save(`shop-cash-backup-${stamp()}.json`, JSON.stringify({ app: 'shop-cash', saved: new Date().toISOString(), ...data }, null, 1), 'application/json')
 }
@@ -50,7 +50,7 @@ export const copyText = async (text) => {
   }
 }
 
-export const isUnnamed = (name) => !name || /^walk-?in$/i.test(String(name).trim())
+export const isUnnamed = (name) => !name || /^(walk-?in|cash customer)$/i.test(String(name).trim())
 
 /** The friendly reminder an owner can paste into WhatsApp. Works with or without a customer name, for one invoice or many. */
 export function reminderText(shop, name, open, today) {

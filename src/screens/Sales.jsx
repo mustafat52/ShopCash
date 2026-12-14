@@ -1,47 +1,54 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { actions, allocateOldestFirst, nextInvoiceNo } from '../lib/data'
+import { actions, nextInvoiceNo } from '../lib/data'
 import { invoicesView, searchTotals, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
 import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty, ReasonDialog, ReverseLink, ExportButton } from '../components'
-import { printPage, html, copyText, reminderText } from '../lib/export'
+import { printPage, html, copyText, reminderText, isUnnamed } from '../lib/export'
+import { exactName, similarNames, uniqueNames } from '../lib/names'
+import { Settle } from './Settle'
+
+export const CASH_CUSTOMER = 'Cash customer'
 
 /** One form, one entry: records the sale and the money received. Used by owners and the accountant. */
 export function SaleForm({ s, fixedDate = false, onSaved }) {
   const res = useResult()
   const today = todayStr()
-  const customers = useMemo(() => s.acctView?.customers || [...new Set(s.invoices.map((i) => i.customer))], [s.invoices, s.acctView])
-  const blank = () => ({ date: today, no: nextInvoiceNo(s), customer: 'Walk-in', type: 'Cash', amount: '', terms: '', received: '', mode: 'Cash', method: 'Transfer', discount: '', remarks: '' })
+  const customers = useMemo(() => uniqueNames((s.acctView?.customers || s.invoices.map((i) => i.customer)).filter((c) => !isUnnamed(c))), [s.invoices, s.acctView])
+  const blank = () => ({ date: today, no: nextInvoiceNo(s), customer: CASH_CUSTOMER, type: 'Cash', amount: '', terms: '30', received: '', mode: 'Cash', method: 'Transfer', discount: '', remarks: '' })
   const [f, setF] = useState(blank)
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
   const amount = parseFloat(f.amount) || 0
   const discount = parseFloat(f.discount) || 0
-  // "Received now" fills itself with amount minus discount until someone types in it.
   const due = Math.max(round2(amount - discount), 0)
+  // "Received now" fills itself with amount minus discount until someone types in it (Credit starts at nothing received).
   const auto = f.received === ''
   const received = auto ? (f.type === 'Credit' ? 0 : due) : parseFloat(f.received) || 0
   const shownReceived = auto ? (f.type === 'Credit' || !amount ? '' : String(due)) : f.received
-  const [ask, setAsk] = useState(null) // credit dialog: { customer, terms }
-  const chooseType = (type) => setF((p) => ({ ...p, type, mode: type === 'POS' ? 'Bank' : 'Cash', terms: type === 'Credit' ? p.terms || '30' : '', customer: type === 'Credit' && p.customer === 'Walk-in' ? '' : type !== 'Credit' ? 'Walk-in' : p.customer }))
-
-  const save = async (over = {}) => {
-    const v = { type: f.type, customer: f.customer, terms: f.terms, ...over }
-    const no = f.no.trim() || nextInvoiceNo(s)
-    const rec = v.type === 'Credit' && auto ? 0 : received
-    const r = await actions.addSale({ date: f.date, no, customer: v.customer, type: v.type, amount, terms: v.terms, received: rec, mode: f.mode, remarks: f.remarks, discount, method: v.type === 'POS' ? 'POS' : f.mode === 'Bank' ? f.method : null })
-    if (res(r, `Sale ${no} saved. ${rec > 0 ? `${money(rec)} went into the ${f.mode === 'Bank' ? 'bank' : 'till'}.` : 'Nothing received yet.'}${v.type === 'Credit' && rec < due ? ` ${money(round2(due - rec))} is owed by ${v.customer}.` : ''}`)) {
-      setF({ ...blank(), no: String(parseInt(no, 10) + 1), date: f.date })
-      setAsk(null)
-      onSaved?.()
-    }
-  }
+  // Paying less than the amount turns the sale into Credit by itself: the rest is owed and has to be followed up by name.
+  const autoCredit = f.type !== 'Credit' && amount > 0 && !auto && received < due - 0.005
+  const type = autoCredit ? 'Credit' : f.type
+  const owedLeft = Math.max(round2(due - received), 0)
+  const mode = f.type === 'POS' || f.type === 'Bank' ? 'Bank' : f.type === 'Cash' ? 'Cash' : f.mode   // where the money landed
+  const named = !isUnnamed(f.customer)
+  const nameShown = type === 'Credit' && !named ? '' : f.customer
+  const near = type === 'Credit' || named ? similarNames(f.customer, customers) : []
+  const matched = named ? exactName(f.customer, customers) : null
+  const chooseType = (t) => setF((p) => ({ ...p, type: t, terms: t === 'Credit' ? p.terms || '30' : p.terms, customer: t !== 'Credit' && isUnnamed(p.customer) ? CASH_CUSTOMER : p.customer }))
+  const setName = (v) => set('customer', v)
 
   const submit = async (e) => {
     e.preventDefault()
-    if (f.type !== 'Credit') {
-      if (received > due + 0.005) { res({ error: `Received ${money(received)} is more than the amount after discount (${money(due)}).` }); return }
-      if (received < due - 0.005) { setAsk({ customer: f.customer === 'Walk-in' ? '' : f.customer, terms: f.terms || '30' }); return }
+    if (!(amount > 0)) { res({ error: 'Enter the sale amount.' }); return }
+    if (received > due + 0.005) { res({ error: `Received ${money(received)} is more than the amount after discount (${money(due)}).` }); return }
+    if (type === 'Credit' && owedLeft > 0.005 && !named) { res({ error: "Enter the customer's name. A sale that is not paid in full is followed up by name." }); return }
+    const no = f.no.trim() || nextInvoiceNo(s)
+    const rec = type === 'Credit' && auto ? 0 : received
+    const name = matched || (named ? f.customer.trim() : CASH_CUSTOMER)
+    const r = await actions.addSale({ date: f.date, no, customer: name, type, amount, terms: f.terms, received: rec, mode, remarks: f.remarks, discount, method: f.type === 'POS' ? 'POS' : mode === 'Bank' ? f.method : null })
+    if (res(r, `Sale ${no} saved. ${rec > 0 ? `${money(rec)} went into the ${mode === 'Bank' ? 'bank' : 'till'}.` : 'Nothing received yet.'}${owedLeft > 0.005 ? ` ${money(owedLeft)} is owed by ${name}.` : ''}`)) {
+      setF({ ...blank(), no: String(parseInt(no, 10) + 1), date: f.date })
+      onSaved?.()
     }
-    await save()
   }
 
   return (
@@ -51,61 +58,33 @@ export function SaleForm({ s, fixedDate = false, onSaved }) {
           <Field label="Date" id="sf-date"><input id="sf-date" type="date" value={f.date} max={today} disabled={fixedDate} onChange={(e) => set('date', e.target.value)} /></Field>
           <Field label="Invoice no." id="sf-no"><input id="sf-no" value={f.no} onChange={(e) => set('no', e.target.value)} /></Field>
           <Field label="Sale type" id="sf-type">
-            <select id="sf-type" value={f.type} onChange={(e) => chooseType(e.target.value)}>
-              <option>Cash</option><option>POS</option><option>Credit</option>
+            <select id="sf-type" value={type} onChange={(e) => chooseType(e.target.value)}>
+              <option value="Cash">Cash</option><option value="POS">POS (card)</option><option value="Bank">Bank (transfer or cheque)</option><option value="Credit">Credit (pays later)</option>
             </select>
           </Field>
-          <Field label="Customer" id="sf-cust">
-            <input id="sf-cust" list="customers" value={f.customer} onChange={(e) => set('customer', e.target.value)} />
+          <Field label={type === 'Credit' ? "Customer name (required)" : 'Customer'} id="sf-cust">
+            <input id="sf-cust" list="customers" autoComplete="off" placeholder={type === 'Credit' ? 'Who owes this?' : CASH_CUSTOMER} value={nameShown} onChange={(e) => setName(e.target.value)} />
             <datalist id="customers">{customers.map((c) => <option key={c} value={c} />)}</datalist>
           </Field>
           <Field label="Amount (AED)" id="sf-amt"><input id="sf-amt" inputMode="decimal" placeholder="0.00" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
-          {f.type === 'Credit' && <Field label="Credit terms (days)" id="sf-terms"><input id="sf-terms" inputMode="numeric" value={f.terms} onChange={(e) => set('terms', e.target.value)} /></Field>}
           <Field label="Discount given" id="sf-disc"><input id="sf-disc" inputMode="decimal" placeholder="0.00" value={f.discount} onChange={(e) => set('discount', e.target.value)} /></Field>
-          <Field label="Received now" id="sf-rec"><input id="sf-rec" inputMode="decimal" placeholder={f.type === 'Credit' ? '0.00' : 'Fills in by itself'} value={shownReceived} onChange={(e) => set('received', e.target.value)} /></Field>
-          <Field label="Paid by" id="sf-mode">
-            <select id="sf-mode" value={f.mode} onChange={(e) => set('mode', e.target.value)}><option>Cash</option><option>Bank</option></select>
-          </Field>
-          {f.mode === 'Bank' && f.type !== 'POS' && <Field label="Bank method" id="sf-method"><select id="sf-method" value={f.method} onChange={(e) => set('method', e.target.value)}><option>Transfer</option><option>Cheque</option></select></Field>}
+          <Field label="Received now" id="sf-rec"><input id="sf-rec" inputMode="decimal" placeholder={type === 'Credit' ? '0.00' : 'Fills in by itself'} value={shownReceived} onChange={(e) => set('received', e.target.value)} /></Field>
+          {type === 'Credit' && <Field label="Credit terms (days)" id="sf-terms"><input id="sf-terms" inputMode="numeric" value={f.terms} onChange={(e) => set('terms', e.target.value)} /></Field>}
+          {f.type === 'Credit' && received > 0 && <Field label="Part received in" id="sf-mode"><select id="sf-mode" value={f.mode} onChange={(e) => set('mode', e.target.value)}><option value="Cash">Cash (till)</option><option value="Bank">Bank</option></select></Field>}
+          {mode === 'Bank' && f.type !== 'POS' && received > 0 && <Field label="Bank method" id="sf-method"><select id="sf-method" value={f.method} onChange={(e) => set('method', e.target.value)}><option>Transfer</option><option>Cheque</option></select></Field>}
           <Field label="Remarks" id="sf-rem"><input id="sf-rem" value={f.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
         </div>
+        {autoCredit && <div className="callout warn"><span>The customer is paying {money(received)} of {money(due)}, so this sale is saved as <b>Credit</b>. <b>{money(owedLeft)}</b> will be owed{named ? <> by <b>{matched || f.customer.trim()}</b></> : ', so enter the customer\'s name above'}.</span></div>}
+        {type === 'Credit' && !autoCredit && owedLeft > 0.005 && !named && <div className="callout warn"><span>Enter the customer's name so the balance of {money(owedLeft)} can be followed up.</span></div>}
+        {named && !matched && near.length > 0 && <div className="callout info"><span>This name is new. Did you mean {near.map((n, i) => <span key={n}>{i ? ', ' : ''}<button type="button" className="linkbtn" onClick={() => setName(n)}>{n}</button></span>)}? Pick it to avoid a second profile for the same person.</span></div>}
         <div className="row between">
           <div className="muted small" style={{ maxWidth: '62ch' }}>
-            One entry records the sale and the money received. Cash goes into the till, bank transfers, cheques and card settlements go to the bank. Nothing is entered a second time.
+            One entry records the sale and the money received. Cash goes into the till. Card, bank transfers and cheques go to the bank. A customer who gives no name is a "{CASH_CUSTOMER}".
           </div>
           <button className="btn primary" type="submit">Save sale</button>
         </div>
       </form>
-      {ask && <CreditDialog ask={ask} setAsk={setAsk} due={due} received={received} onConfirm={() => save({ type: 'Credit', customer: ask.customer.trim(), terms: ask.terms })} />}
     </Card>
-  )
-}
-
-function CreditDialog({ ask, setAsk, due, received, onConfirm }) {
-  const first = useRef(null)
-  useEffect(() => {
-    first.current?.focus()
-    const k = (e) => { if (e.key === 'Escape') setAsk(null) }
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
-  }, [])
-  const left = round2(due - received)
-  const ok = ask.customer.trim() && ask.customer.trim().toLowerCase() !== 'walk-in' && parseInt(ask.terms, 10) >= 0
-  return (
-    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) setAsk(null) }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="cd-title">
-        <h2 id="cd-title">This sale has to go in as Credit</h2>
-        <p>The customer pays <b>{money(received)}</b> of <b>{money(due)}</b>, so <b>{money(left)}</b> is still owed. A part payment is recorded as a Credit sale, so the balance is carried forward and shows up when it is due.</p>
-        <div className="fgrid">
-          <Field label="Customer name (who owes it)" id="cd-c"><input id="cd-c" ref={first} value={ask.customer} onChange={(e) => setAsk({ ...ask, customer: e.target.value })} /></Field>
-          <Field label="Credit terms (days)" id="cd-t"><input id="cd-t" inputMode="numeric" value={ask.terms} onChange={(e) => setAsk({ ...ask, terms: e.target.value })} /></Field>
-        </div>
-        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
-          <button type="button" className="btn" onClick={() => setAsk(null)}>Go back and change the amount</button>
-          <button type="button" className="btn primary" disabled={!ok} onClick={onConfirm}>Record as Credit</button>
-        </div>
-      </div>
-    </div>
   )
 }
 
@@ -258,76 +237,19 @@ export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false, onO
 
 function ReceivePayment({ s }) {
   const res = useResult()
-  const open = useMemo(() => invoicesView(s).filter((i) => i.balance > 0.005).sort((a, b) => (a.due < b.due ? -1 : 1)), [s])
-  const [f, setF] = useState({ no: '', amount: '', mode: 'Bank', method: 'Transfer', date: todayStr(), how: 'one' })
-  const [lines, setLines] = useState({})
-  const inv = open.find((i) => i.no === f.no.trim()) || null          // the invoice that was typed or picked
-  const typedNoMatch = f.no.trim() && !inv
-  const items = inv ? open.filter((i) => i.customer === inv.customer) : []
-  const owes = round2(items.reduce((a, i) => a + i.balance, 0))
-  const manualTotal = round2(Object.values(lines).reduce((a, v) => a + (parseFloat(v) || 0), 0))
-  const amt = f.how === 'choose' ? manualTotal : parseFloat(f.amount) || 0
-  const limit = f.how === 'one' ? inv?.balance ?? 0 : owes
-  const tooMuch = inv && amt > limit + 0.005
-  const preview = f.how === 'auto' ? allocateOldestFirst([...items].sort((a, b) => (a.due < b.due ? -1 : 1)), amt) : null
-  const pick = (no) => { setF({ ...f, no, amount: '' }); setLines({}) }
-  const submit = async (e) => {
-    e.preventDefault()
-    if (!inv) return
-    const method = f.mode === 'Bank' ? f.method : null
-    let r
-    if (f.how === 'one') r = await actions.receivePaymentManual({ date: f.date, customer: inv.customer, mode: f.mode, method, lines: [{ id: inv.id, amount: amt }] })
-    else if (f.how === 'auto') r = await actions.receivePayment({ date: f.date, customer: inv.customer, amount: amt, mode: f.mode, method })
-    else r = await actions.receivePaymentManual({ date: f.date, customer: inv.customer, mode: f.mode, method, lines: items.map((i) => ({ id: i.id, amount: parseFloat(lines[i.id]) || 0 })).filter((x) => x.amount > 0) })
-    if (res(r, `Payment of ${money(amt)} recorded${f.how === 'one' ? ` against invoice ${inv.no}` : ''}.`)) { setF({ ...f, amount: '', no: f.how === 'one' ? '' : f.no }); setLines({}) }
+  const all = useMemo(() => invoicesView(s).map((i) => ({ ...i, party: i.customer })), [s])
+  const names = useMemo(() => uniqueNames(all.filter((i) => !isUnnamed(i.customer)).map((i) => i.customer)), [all])
+  const [m, setM] = useState({ mode: 'Bank', method: 'Transfer' })
+  const onSave = async ({ date, party, lines, amount }) => {
+    const r = await actions.receivePaymentManual({ date, customer: party, mode: m.mode, method: m.mode === 'Bank' ? m.method : null, lines })
+    return res(r, `Payment of ${money(amount)} from ${party} recorded.`)
   }
   return (
-    <Card title="Receive a payment" right="Pick the invoice the customer is paying">
-      <form className="stack" onSubmit={submit}>
-        <div className="fgrid">
-          <Field label="Invoice no." id="rp-n">
-            <input id="rp-n" list="open-invoices" autoComplete="off" placeholder={open.length ? 'Type or pick an invoice no.' : 'No open invoices'} value={f.no} onChange={(e) => pick(e.target.value)} />
-            <datalist id="open-invoices">{open.map((i) => <option key={i.id} value={i.no}>{`${i.customer}, owes ${money(i.balance)}, due ${shortDate(i.due)}`}</option>)}</datalist>
-          </Field>
-          <Field label="Date" id="rp-d"><input id="rp-d" type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-          <Field label="Received into" id="rp-m"><select id="rp-m" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="Bank">Bank</option><option value="Cash">Shop till</option></select></Field>
-          {f.mode === 'Bank' && <Field label="Bank method" id="rp-x"><select id="rp-x" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
-        </div>
-
-        {typedNoMatch && <div className="callout warn"><span>No open invoice has the number <b>{f.no.trim()}</b>. It may be paid already, or the number is different.</span></div>}
-        {inv && (
-          <div className="invcard">
-            <div><span className="muted small">Customer</span><b>{inv.customer}</b></div>
-            <div><span className="muted small">Invoice {inv.no}, {shortDate(inv.date)}</span><b>{money(inv.amount)}</b></div>
-            <div><span className="muted small">Already received{inv.discount ? ' + discount' : ''}</span><b>{money(round2(inv.paid + (inv.discount || 0)))}</b></div>
-            <div><span className="muted small">Still owed, due {shortDate(inv.due)}</span><b className="warnc">{money(inv.balance)}</b></div>
-            {items.length > 1 && <div className="muted small" style={{ gridColumn: '1 / -1' }}>{inv.customer} owes {money(owes)} in total across {items.length} open invoices.</div>}
-          </div>
-        )}
-
-        {inv && <div className="row"><span className="muted small">Apply it to:</span><Tabs value={f.how} onChange={(how) => { setF({ ...f, how, amount: '' }); setLines({}) }} options={[['one', `Invoice ${inv.no} only`], ...(items.length > 1 ? [['auto', 'Oldest first, all their invoices'], ['choose', 'I choose the invoices']] : [])]} /></div>}
-
-        {inv && f.how !== 'choose' && (
-          <div className="fgrid"><Field label="Amount received (AED)" id="rp-a"><input id="rp-a" inputMode="decimal" placeholder={`Up to ${money(limit)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
-            <div className="field"><label>&nbsp;</label><button type="button" className="btn" onClick={() => setF({ ...f, amount: String(limit) })}>Fill the full balance</button></div></div>
-        )}
-        {inv && f.how === 'choose' && (
-          <div className="tw"><table>
-            <thead><tr><th>Invoice</th><th>Due</th><th className="num">Balance</th><th className="num">Receive now</th><th className="num">Balance after</th></tr></thead>
-            <tbody>{items.map((i) => (
-              <tr key={i.id}><td>{i.no}</td><td>{shortDate(i.due)}</td><td className="num">{money(i.balance)}</td>
-                <td className="num"><input style={{ width: 110, textAlign: 'right' }} inputMode="decimal" aria-label={`Receive for invoice ${i.no}`} value={lines[i.id] ?? ''} onChange={(e) => setLines({ ...lines, [i.id]: e.target.value })} /></td>
-                <td className="num">{money(round2(i.balance - (parseFloat(lines[i.id]) || 0)))}</td></tr>
-            ))}<tr className="total"><td colSpan={3}>Total received</td><td className="num">{money(manualTotal)}</td><td /></tr></tbody>
-          </table></div>
-        )}
-        {f.how === 'auto' && inv && amt > 0 && preview && (
-          <div className="callout bank"><span>{preview.parts.map((p) => `Invoice ${p.no}: ${money(p.amount)}`).join('   |   ')}{preview.leftover > 0.005 ? `   |   ${money(preview.leftover)} is more than they owe` : ''}</span></div>
-        )}
-        {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(limit)} that is owed{f.how === 'one' ? ` on invoice ${inv.no}` : ''}.</span></div>}
-        {inv && amt > 0 && !tooMuch && f.how === 'one' && <div className="muted small">After this, invoice {inv.no} will owe {money(round2(inv.balance - amt))}{round2(inv.balance - amt) <= 0.005 ? ' and will be marked Paid' : ''}.</div>}
-        <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" type="submit" disabled={!inv || !(amt > 0) || tooMuch}>Save payment</button></div>
-      </form>
+    <Card title="Receive a payment" right="Pick the customer, see what he owes, and choose which invoices the money settles">
+      <Settle s={s} kind="customer" items={all} names={names} onSave={onSave}>
+        <Field label="Received into" id="rp-m"><select id="rp-m" value={m.mode} onChange={(e) => setM({ ...m, mode: e.target.value })}><option value="Bank">Bank</option><option value="Cash">Shop till</option></select></Field>
+        {m.mode === 'Bank' && <Field label="Bank method" id="rp-x"><select id="rp-x" value={m.method} onChange={(e) => setM({ ...m, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
+      </Settle>
     </Card>
   )
 }

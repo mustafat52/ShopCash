@@ -1,6 +1,6 @@
 import { actions } from '../lib/data'
 import { useState } from 'react'
-import { monthSales, termsGap, discountsTracker, partnerBalances, loanSummary } from '../lib/calc'
+import { monthSales, termsGap, discountsTracker, loanSummary } from '../lib/calc'
 import { balance, totalMoney, owedSummary, attentionItems, custodyAge, dayTill, salesOn, invoicesView, ACCT_NAME } from '../lib/calc'
 import { todayStr, addDays, diffDays, money, showDate, shortDate, monthStart, round2 } from '../lib/dates'
 import { CloseReminder, UnclosedNotice } from './DayClose'
@@ -18,7 +18,7 @@ export function useDashData(s) {
     const since = custodyAge(s, o)
     return { bal: balance(s, o), since, days: since ? diffDays(t, since) : 0 }
   }
-  return { t, till, ms: monthSales(s), terms: termsGap(s), disc: discountsTracker(s), partners: partnerBalances(s), owed, today, month, days, series, bank: balance(s, 'bank'), a: owner('ownerA'), b: owner('ownerB'), total: totalMoney(s), attention: attentionItems(s) }
+  return { t, till, ms: monthSales(s), terms: termsGap(s), disc: discountsTracker(s), owed, today, month, days, series, bank: balance(s, 'bank'), a: owner('ownerA'), b: owner('ownerB'), total: totalMoney(s), attention: attentionItems(s) }
 }
 
 export function Balances({ D }) {
@@ -144,7 +144,6 @@ export default function Dashboard({ s, go }) {
       </Card>
       <div className="cols2">
         <Card title="Discounts this month"><div className="kv" style={{ borderTop: 0, paddingTop: 0 }}><span>Given to customers</span><b className="num">{money(D.disc.givenMonth)}</b><span>Received from suppliers</span><b className="num">{money(D.disc.receivedMonth)}</b><span className="muted">All time, given</span><b className="num">{money(D.disc.givenAll)}</b><span className="muted">All time, received</span><b className="num">{money(D.disc.receivedAll)}</b></div></Card>
-        <Card title="Partners owe the business"><div className="kv" style={{ borderTop: 0, paddingTop: 0 }}>{D.partners.map((p) => [<span key={p.acct + 'n'}>{p.name}</span>, <b key={p.acct + 'v'} className="num">{money(p.due)}</b>])}</div></Card>
       </div>
       <Liabilities s={s} owner />
 

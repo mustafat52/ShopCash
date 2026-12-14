@@ -34,7 +34,7 @@ function Statement({ s, name, all, onBack }) {
 
   return (
     <>
-      <div className="topbar"><div><h1>{isUnnamed(name) ? 'Walk-in (no name)' : name}</h1><div className="muted">Statement of account</div></div><div className="row"><button className="btn" onClick={onBack}>Back to all customers</button></div></div>
+      <div className="topbar"><div><h1>{isUnnamed(name) ? 'Cash customer (no name)' : name}</h1><div className="muted">Statement of account</div></div><div className="row"><button className="btn" onClick={onBack}>Back to all customers</button></div></div>
       <div className="tiles">
         <Tile kind={owed ? 'neg' : 'pos'} label="Total owed" value={money(owed)} sub={`${open.length} open invoice${open.length === 1 ? '' : 's'}`} />
         <Tile label="Overdue" value={money(overdue)} sub={overdue ? 'Needs a reminder' : 'Nothing overdue'} subClass={overdue ? 'bad' : 'ok'} />
@@ -71,7 +71,7 @@ function Statement({ s, name, all, onBack }) {
   )
 }
 
-const label = (n) => (isUnnamed(n) ? 'Walk-in (no name)' : n)
+const label = (n) => (isUnnamed(n) ? 'Cash customer (no name)' : n)
 
 export default function Customers({ s }) {
   const today = todayStr()
@@ -168,7 +168,7 @@ export default function Customers({ s }) {
                 ))}</tbody>
               </table></div>
             ) : <Empty>{typed ? `No customer matches "${typed}".` : withZero ? 'No customers yet.' : 'No customer owes anything right now.'}</Empty>}
-            <div className="muted small" style={{ marginTop: 10 }}>Sales without a customer name are grouped as "Walk-in (no name)". Use the Invoices view to follow them up one by one.</div>
+            <div className="muted small" style={{ marginTop: 10 }}>Sales without a customer name are grouped as "Cash customer (no name)". Use the Invoices view to follow them up one by one.</div>
           </>
         )}
       </Card>

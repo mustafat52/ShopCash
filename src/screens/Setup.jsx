@@ -11,7 +11,6 @@ export default function Setup({ s }) {
   const [o, setO] = useState({ date: t, till: '', bank: '', stmtOpen: '' })
   const [inv, setInv] = useState('')
   const [bil, setBil] = useState('')
-  const [pa, setPa] = useState({ ownerA: String(s.partners?.ownerA || ''), ownerB: String(s.partners?.ownerB || '') })
   const n = (x) => parseFloat(x) || 0
   const [shop, setShop] = useState({ name: s.settings?.shop_name || '', contact: s.settings?.shop_contact || '' })
   return (
@@ -49,14 +48,7 @@ export default function Setup({ s }) {
           <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" onClick={async () => { if (res(await actions.importBills(bil), 'Open bills imported.')) setBil('') }}>Import bills</button></div>
         </div>
       </Card>
-      <Card title="4. What each partner already owes the business" right="From the Excel, if any. Later withdrawals and repayments are added to it.">
-        <div className="fgrid">
-          <Field label="Yusuf, amount due" id="sp-a"><input id="sp-a" inputMode="decimal" value={pa.ownerA} onChange={(e) => setPa({ ...pa, ownerA: e.target.value })} /></Field>
-          <Field label="Hunaid, amount due" id="sp-b"><input id="sp-b" inputMode="decimal" value={pa.ownerB} onChange={(e) => setPa({ ...pa, ownerB: e.target.value })} /></Field>
-          <div className="field"><label>&nbsp;</label><button className="btn primary" onClick={async () => { const a = await actions.setPartnerOpening({ partner: 'ownerA', amount: n(pa.ownerA) }); const b = await actions.setPartnerOpening({ partner: 'ownerB', amount: n(pa.ownerB) }); res(a.error ? a : b, 'Saved.') }}>Save</button></div>
-        </div>
-      </Card>
-      <Card title="5. Loans"><div className="muted">Add loans, with their installments already paid, on the Loans screen.</div></Card>
+      <Card title="4. Loans"><div className="muted">Add loans, with their installments already paid, on the Loans screen.</div></Card>
       <Card title="Backup" right="A copy of the books outside the system">
         <div className="stack">
           <div className="muted">Downloads every sale, bill, money entry, loan and setting as one file you can keep. Do it at the end of each month, or before any big change. Every list also has an Export to Excel button for the rows you are looking at.</div>

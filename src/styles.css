@@ -237,3 +237,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   .modal .row.between .row { flex-direction: row; }
   .modal .row.between .btn { width: auto; }
 }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--cash); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.history { border: 1px solid var(--line, #e3e6ea); border-radius: 8px; padding: 8px 12px; background: var(--surface, #fff); }
+.history > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.history[open] > summary { margin-bottom: 8px; }

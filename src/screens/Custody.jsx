@@ -7,7 +7,7 @@ import { CATEGORIES } from './Expenses'
 
 const KINDS = [
   ['take', 'Took cash from till'], ['deposit', 'Deposited in bank'], ['return', 'Returned to till'],
-  ['spend', 'Spent on business'], ['keep', 'Kept personally (partner withdrawal)'],
+  ['spend', 'Spent on business'],
 ]
 
 function OwnerCard({ s, o }) {
@@ -20,7 +20,7 @@ function OwnerCard({ s, o }) {
         <span>Deposited</span><span className="num">{money(b.deposited)}</span>
         <span>Returned to till</span><span className="num">{money(b.returned)}</span>
         <span>Spent for business</span><span className="num">{money(b.spent)}</span>
-        <span>Kept personally</span><span className="num">{money(b.kept)}</span>
+        {b.kept > 0.005 && <><span>Kept personally (earlier entries)</span><span className="num">{money(b.kept)}</span></>}
       </div>
     </Tile>
   )
@@ -40,7 +40,7 @@ export default function Custody({ s }) {
   const rows = s.movements.filter((m) => ['ownerA', 'ownerB'].includes(m.from) || ['ownerA', 'ownerB'].includes(m.to)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id))
   return (
     <>
-      <div className="topbar"><div><h1>Cash with owners</h1><div className="muted">Cash taken from the till, until it is banked, returned, spent or kept</div></div></div>
+      <div className="topbar"><div><h1>Cash with owners</h1><div className="muted">Cash taken from the till, until it is banked, returned, spent or used to pay a supplier</div></div></div>
       <div className="tiles"><OwnerCard s={s} o="ownerA" /><OwnerCard s={s} o="ownerB" /></div>
       <Card title="Record a cash movement" right={bankKind ? 'A deposit also appears on the bank side. No second entry.' : ''}>
         <form className="stack" onSubmit={submit}>

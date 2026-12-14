@@ -368,16 +368,6 @@ export function bankLedger(s) {
   return ms.map((m) => { const inn = m.to === 'bank' ? m.amount : 0; const out = m.from === 'bank' ? m.amount : 0; run = round2(run + inn - out); return { ...m, type: bankType(m), inn, out, running: run } })
 }
 
-/** Partner draws, repayments and what each partner owes the business. */
-export function partnerBalances(s) {
-  return ['ownerA', 'ownerB'].map((p) => {
-    const opening = s.partners?.[p] || 0
-    const withdrawn = sumAmt(s.movements.filter((m) => m.partner === p && m.to === 'personal'))
-    const repaid = sumAmt(s.movements.filter((m) => m.partner === p && m.from === 'personal'))
-    return { acct: p, name: p === 'ownerA' ? 'Yusuf' : 'Hunaid', opening, withdrawn, repaid, due: round2(opening + withdrawn - repaid) }
-  })
-}
-
 export function loanSummary(s) {
   return s.loans.map((l) => {
     if (l.kind === 'lump') {

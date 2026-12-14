@@ -13,12 +13,12 @@ export const GUIDES = {
   },
   sales: {
     what: 'Every sale, what was received and what is still owed. Record new sales here, collect payments on older ones and search or follow up by invoice, customer or status.',
-    steps: ['Enter the amount and any discount (in dirhams). "Received now" fills itself in as amount minus discount.', 'If the customer pays only part, the system asks you to record the sale as Credit, with the customer name and payment days.', 'To collect later, use "Receive a payment" and pick the invoice number, or click an invoice number in the list to open it.', 'Use the filter buttons (Open, Overdue, Due soon, Paid) to follow up.', 'Inside an invoice you can print it, reverse a payment that was entered wrongly, or cancel the whole sale.'],
+    steps: ['Enter the amount and any discount (in dirhams). "Received now" fills itself in as amount minus discount.', 'Sale type is Cash, POS (card), Bank (transfer or cheque) or Credit. If the customer gives no name it is a "Cash customer". If the customer pays only part, the type switches to Credit by itself and the customer\'s name is required, so the balance can be followed up.', 'To collect later, use "Receive a payment": pick the customer (or type an invoice number), see everything he owes, and choose which invoices the money settles. You can also click an invoice number in the list to open it.', 'Use the filter buttons (Open, Overdue, Due soon, Paid) to follow up.', 'Inside an invoice you can print it, reverse a payment that was entered wrongly, or cancel the whole sale.'],
     note: '"Credit" means the customer pays later. A card payment is POS and goes to the bank. A paid invoice is locked, and a discount can only be given while something is still owed. A mistake is never edited. A reversal or cancellation (owners only, with a reason) puts the money back and keeps a record.',
   },
   purchases: {
     what: 'What we owe suppliers. Enter bills when they arrive and record each payment against them.',
-    steps: ['"Enter a supplier bill" records the bill with its due date.', '"Pay a supplier" starts from the bill number. Pick the bill and the money leaves the till or the bank (cheque or transfer) in one step.', 'The payment can go to that bill only, to the oldest bills first, or to bills you choose.', 'Click a bill number to open it, see its payments, pay it, or cancel it if it was entered by mistake.', 'Use the filter buttons to follow up what is overdue or due soon.'],
+    steps: ['"Enter a supplier bill" records the bill with its due date.', '"Pay a supplier": pick the supplier (or type a bill number) to see all his bills and payments. Choose which bills this payment settles, several at a time if you like.', 'The money can come from the bank, the till, or cash Yusuf or Hunaid is carrying.', 'Click a bill number to open it, see its payments, pay it, or cancel it if it was entered by mistake.', 'Use the filter buttons to follow up what is overdue or due soon.'],
   },
   expenses: {
     what: 'Day-to-day costs such as tea, fuel and repairs.',
@@ -26,8 +26,8 @@ export const GUIDES = {
     note: 'You cannot pay out more than the chosen place holds. An expense entered by mistake can be reversed from the list (owners only).',
   },
   custody: {
-    what: 'Tracks cash an owner has taken from the till until it is banked, returned, spent or kept. This is how the system always knows who is holding which cash.',
-    steps: ['Take: moves cash from the till to Yusuf or Hunaid.', 'Deposit: the owner banks it. The bank balance rises by itself, so nothing is entered twice.', 'Return puts it back in the till. Spend records a business cost paid from it.', 'Keep means the owner keeps it for personal use. It counts as a partner withdrawal.'],
+    what: 'Tracks cash an owner has taken from the till until it is banked, returned, spent or used to pay a supplier. This is how the system always knows who is holding which cash.',
+    steps: ['Take: moves cash from the till to Yusuf or Hunaid.', 'Deposit: the owner banks it. The bank balance rises by itself, so nothing is entered twice.', 'Return puts it back in the till. Spend records a business cost paid from it.', 'An owner can also pay a supplier from the cash he carries. That is done on the Purchases page.'],
     note: 'An owner cannot hand over more than he is carrying. A wrong movement can be reversed from the list (owners only).',
   },
   dayclose: {
@@ -47,10 +47,6 @@ export const GUIDES = {
     what: 'Loans the business has taken, what has been repaid and what is still owed.',
     steps: ['"Add a loan" records either monthly installments or one lump-sum repayment.', '"Repay or adjust" takes the payment from the bank or the till in one step.', 'The schedule shows which installments are paid and which are coming.'],
   },
-  partners: {
-    what: 'Money the partners take for personal use, and what they have paid back. It shows the balance each partner owes the business.',
-    steps: ['Cash an owner chooses to keep on the Cash with owners page appears here automatically.', 'Use "Record a withdrawal or repayment" for anything else.', 'The list at the bottom has every entry.'],
-  },
   reports: {
     what: 'The business seen from above, for any period you choose.',
     steps: ['Pick the dates at the top right. They apply to Summary and Period breakdown.', 'Summary and P&L: sales, purchases, expenses and the net result.', 'Period breakdown: where cash and bank money came from and went.', 'Ageing: what customers and suppliers owe, by how late it is. Pick an age to list the invoices.', 'Financial position: assets against liabilities today.'],
@@ -68,12 +64,12 @@ export const GUIDES = {
   },
   planning: {
     what: 'Looking ahead: a profit forecast, actual results month by month and growth scenarios.',
-    steps: ['Start with Assumptions: monthly sales, gross profit, growth, loan installment and partner withdrawals.', 'Forecast and Scenarios recalculate from those assumptions.', 'Actual results compares what really happened with the plan.'],
+    steps: ['Start with Assumptions: monthly sales, gross profit, growth, loan installment and other fixed costs.', 'Forecast and Scenarios recalculate from those assumptions.', 'Actual results compares what really happened with the plan.'],
     note: 'These are estimates. They do not change any real figure in the books.',
   },
   setup: {
     what: 'The one-time start of the real books. Do the steps in order, once.',
-    steps: ['1. Opening balances for the till, each owner and the bank.', '2 and 3. Customers who still owe you and suppliers you still owe.', '4. What each partner already owes the business.', '5. Loans are added on the Loans page.', 'Shop details (name and contact line) are printed on invoices and statements.', 'Backup downloads a copy of all the books. Do it monthly.'],
+    steps: ['1. Opening balances for the till, each owner and the bank.', '2 and 3. Customers who still owe you and suppliers you still owe.', '4. Loans are added on the Loans page.', 'Shop details (name and contact line) are printed on invoices and statements.', 'Backup downloads a copy of all the books. Do it monthly.'],
     note: 'After the books are live, new money should go through the normal pages, not through Setup.',
   },
   accountant: {
