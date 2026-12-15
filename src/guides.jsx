@@ -73,9 +73,9 @@ export const GUIDES = {
     note: 'After the books are live, new money should go through the normal pages, not through Setup.',
   },
   accountant: {
-    what: 'Your page for today: record today\'s sales and count the till at the end of the day.',
-    steps: ['The top boxes show the shop till at the start of the day and what it should hold now.', 'Enter each sale in the form. "Received now" fills itself in as amount minus discount.', 'If a customer pays only part, the system asks you to record it as Credit.', 'Before you leave, count the cash, enter it under "End of day count" and close the day.'],
-    note: 'You can add sales for today only. For anything older, ask an owner.',
+    what: 'Your page for today: record sales, collect payments from customers, pay suppliers, note expenses and count the till at the end of the day.',
+    steps: ['The top boxes show the shop till at the start of the day and what it should hold now.', 'Enter each sale in the form. "Received now" fills itself in as amount minus discount.', 'Use the tabs: New sale, Collect payment (a customer paying what he owes from an earlier credit sale), Pay supplier and Expense.', 'If a customer pays only part of a sale, it becomes Credit and needs his name. To collect later, pick his name under Collect payment and choose which invoices the money settles.', 'Supplier payments and expenses come out of the shop till, so the till figure above drops at once.', 'Before you leave, count the cash, enter it under "End of day count" and close the day.'],
+    note: 'Everything is for today only. A wrong entry cannot be edited: tell an owner, who can cancel it. Payments from the bank or from an owner\'s cash are made by an owner.',
   },
 }
 

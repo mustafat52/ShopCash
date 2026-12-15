@@ -5,7 +5,7 @@ import { exactName, similarNames, normName } from '../lib/names'
 
 /** Money in or out against a person's open invoices or bills. The owner picks the person (or types a number), sees everything
  *  that is owed, and chooses which items this payment settles. kind: 'customer' | 'supplier'. */
-export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving }) {
+export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, history = true }) {
   const cust = kind === 'customer'
   const word = cust ? 'invoice' : 'bill'
   const [f, setF] = useState({ party: '', no: '', date: todayStr(), amount: '' })
@@ -51,7 +51,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
       rows.push({ k: i.id, d: i.date, o: 0, text: `${cust ? 'Invoice' : 'Bill'} ${i.no}`, plus: i.amount, minus: 0 })
       if (i.discount) rows.push({ d: i.discountDate || i.date, o: 1, text: `Discount on ${i.no}`, plus: 0, minus: i.discount })
     }
-    for (const m of s.movements) {
+    for (const m of (s.movements || [])) {
       const a = (m.alloc || []).filter((x) => x.type === (cust ? 'invoice' : 'bill') && ids.has(x.id)).reduce((t, x) => t + x.amount, 0)
       if (a > 0) rows.push({ d: m.date, o: 2, text: `${cust ? 'Received' : 'Paid'}${m.method ? ' by ' + m.method : ''}: ${m.note || ''}`, plus: 0, minus: round2(a) })
     }
@@ -59,6 +59,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
     let run = 0
     return rows.map((r) => { run = round2(run + r.plus - r.minus); return { ...r, run } })
   }, [party, items, s.movements])
+
 
   const near = f.party.trim() && !party ? similarNames(f.party, names) : []
   const ready = party && amt > 0 && !tooMuch && !overLine && !overSource && Math.abs(allocated - amt) < 0.005
@@ -109,17 +110,17 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
                 </span></div>
               </div>
               <div className="muted small">Choose which {word}s this settles. Type an amount against any line, or enter the total above and it fills oldest first.</div>
-              <div className="tw"><table>
+              <div className="tw"><table className="stack-tbl">
                 <thead><tr><th>{cust ? 'Invoice' : 'Bill'}</th><th>Date</th><th>Due</th><th>Status</th><th className="num">Amount</th><th className="num">Balance</th><th className="num">{cust ? 'Receive now' : 'Pay now'}</th><th className="num">Balance after</th></tr></thead>
                 <tbody>{mine.map((i) => {
                   const v = parseFloat(alloc[i.id]) || 0
                   return (
-                    <tr key={i.id}><td>{i.no}</td><td>{shortDate(i.date)}</td><td>{shortDate(i.due)}</td><td><StatusPill status={i.status} /></td>
-                      <td className="num">{money(i.amount)}</td><td className="num">{money(i.balance)}</td>
-                      <td className="num"><input style={{ width: 110, textAlign: 'right' }} inputMode="decimal" aria-label={`${cust ? 'Receive' : 'Pay'} for ${word} ${i.no}`} value={alloc[i.id] ?? ''} onChange={(e) => editLine(i.id, e.target.value)} /></td>
-                      <td className="num">{money(round2(i.balance - v))}</td></tr>
+                    <tr key={i.id}><td data-label={cust ? 'Invoice' : 'Bill'}>{i.no}</td><td data-label="Date">{shortDate(i.date)}</td><td data-label="Due">{shortDate(i.due)}</td><td data-label="Status"><StatusPill status={i.status} /></td>
+                      <td className="num" data-label="Amount">{money(i.amount)}</td><td className="num" data-label="Balance">{money(i.balance)}</td>
+                      <td className="num" data-label={cust ? 'Receive now' : 'Pay now'}><input style={{ width: 110, textAlign: 'right' }} inputMode="decimal" aria-label={`${cust ? 'Receive' : 'Pay'} for ${word} ${i.no}`} value={alloc[i.id] ?? ''} onChange={(e) => editLine(i.id, e.target.value)} /></td>
+                      <td className="num" data-label="Balance after">{money(round2(i.balance - v))}</td></tr>
                   )
-                })}<tr className="total"><td colSpan={5}>Total</td><td className="num">{money(owes)}</td><td className="num">{money(allocated)}</td><td className="num">{money(round2(owes - allocated))}</td></tr></tbody>
+                })}<tr className="total"><td colSpan={5} className="lbl">Total</td><td className="num" data-label="Balance">{money(owes)}</td><td className="num" data-label={cust ? 'Receive now' : 'Pay now'}>{money(allocated)}</td><td className="num" data-label="Balance after">{money(round2(owes - allocated))}</td></tr></tbody>
               </table></div>
               {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(owes)} that is owed.</span></div>}
               {overLine && !tooMuch && <div className="callout bad"><span>One line is more than that {word}'s balance.</span></div>}
@@ -127,15 +128,15 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
               {saving}
             </>
           )}
-          <details className="history">
+          {history && <details className="history">
             <summary>Full history with {party} ({ledger.length} entries)</summary>
             {ledger.length ? (
-              <div className="tw"><table>
+              <div className="tw"><table className="stack-tbl">
                 <thead><tr><th>Date</th><th>What</th><th className="num">{cust ? 'Billed' : 'Billed to us'}</th><th className="num">{cust ? 'Received' : 'Paid'}</th><th className="num">Balance</th></tr></thead>
-                <tbody>{ledger.map((r, k) => <tr key={k}><td>{shortDate(r.d)}</td><td>{r.text}</td><td className="num">{r.plus ? money(r.plus) : ''}</td><td className="num">{r.minus ? money(r.minus) : ''}</td><td className="num">{money(r.run)}</td></tr>)}</tbody>
+                <tbody>{ledger.map((r, k) => <tr key={k}><td data-label="Date">{shortDate(r.d)}</td><td data-label="What">{r.text}</td><td className="num" data-label={cust ? 'Billed' : 'Billed to us'}>{r.plus ? money(r.plus) : '-'}</td><td className="num" data-label={cust ? 'Received' : 'Paid'}>{r.minus ? money(r.minus) : '-'}</td><td className="num" data-label="Balance">{money(r.run)}</td></tr>)}</tbody>
               </table></div>
             ) : <div className="muted">No history yet.</div>}
-          </details>
+          </details>}
         </>
       )}
       <div className="row" style={{ justifyContent: 'flex-end' }}>

@@ -595,6 +595,15 @@ begin
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'no', no, 'date', date, 'customer', customer, 'type', type,
                   'amount', amount, 'terms', terms, 'paid', paid, 'discount', discount, 'remarks', remarks) order by id desc)
                 from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t and i.voided_at is null) q), '[]'::jsonb),
+    'openInvoices', coalesce((select jsonb_agg(jsonb_build_object('id', b.id, 'no', b.no, 'customer', b.customer, 'date', b.date, 'due', b.due, 'amount', b.amount, 'discount', b.discount, 'balance', b.balance) order by b.date, b.id)
+                from private.invoice_bal b where b.balance > 0.005), '[]'::jsonb),
+    'openBills', coalesce((select jsonb_agg(jsonb_build_object('id', b.id, 'no', b.no, 'supplier', b.supplier, 'date', b.date, 'due', b.due, 'amount', b.amount, 'discount', b.discount, 'balance', b.balance) order by b.date, b.id)
+                from private.bill_bal b where b.balance > 0.005), '[]'::jsonb),
+    'suppliers', coalesce((select jsonb_agg(distinct supplier) from public.bills where voided_at is null), '[]'::jsonb),
+    'todayLog', coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'kind', m.kind, 'note', m.note, 'amount', m.amount, 'from', m.from_acct, 'to', m.to_acct, 'method', m.method) order by m.id)
+                from public.movements m where m.date = v_t and m.reversal_of is null
+                  and not exists (select 1 from public.movements r where r.reversal_of = m.id)
+                  and ((m.kind = 'receipt' and m.note like 'Payment from%') or m.kind = 'payment' or m.kind = 'expense')), '[]'::jsonb),
     'unclosed', (select coalesce(jsonb_agg(to_char(g.d, 'YYYY-MM-DD') order by g.d), '[]'::jsonb) from generate_series(
                    greatest((select min(date) from public.movements), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
                  where exists (select 1 from public.movements) and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
@@ -1291,6 +1300,80 @@ end $$;
 
 drop function if exists public.partner_move(date, text, text, numeric, text, text);
 drop function if exists public.set_partner_opening(text, numeric);
+
+-- ---------------------------------------------------------------- v6: the accountant can collect payments, pay suppliers from the till and record expenses (today only)
+create or replace function private.do_receive(p_date date, p_customer text, p_mode text, p_lines jsonb, p_method text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare r record; v_bal numeric; v_total numeric := 0; v_mid bigint;
+begin
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    select balance into v_bal from private.invoice_bal where id = r.id and customer = p_customer;
+    if v_bal is null then raise exception 'An invoice does not belong to this customer.'; end if;
+    if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the invoice balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
+    v_total := v_total + r.amt;
+  end loop;
+  if v_total <= 0.005 then raise exception 'Enter an amount for at least one invoice.'; end if;
+  v_mid := private.add_movement(p_date, 'customer', case when p_mode = 'Bank' then 'bank' else 'till' end, v_total, 'receipt', 'Payment from ' || p_customer, null,
+                                case when p_mode = 'Bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    insert into public.allocations(movement_id, invoice_id, amount) values (v_mid, r.id, r.amt);
+  end loop;
+  return v_mid;
+end $$;
+
+create or replace function private.do_pay(p_date date, p_supplier text, p_from text, p_lines jsonb, p_method text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare r record; v_bal numeric; v_total numeric := 0; v_mid bigint;
+begin
+  if p_from not in ('till','bank','ownerA','ownerB') then raise exception 'Pay from the bank, the till or an owner''s cash.'; end if;
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    select balance into v_bal from private.bill_bal where id = r.id and supplier = p_supplier;
+    if v_bal is null then raise exception 'A bill does not belong to this supplier.'; end if;
+    if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the bill balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
+    v_total := v_total + r.amt;
+  end loop;
+  if v_total <= 0.005 then raise exception 'Enter an amount for at least one bill.'; end if;
+  v_mid := private.add_movement(p_date, p_from, 'supplier', v_total, 'payment',
+    'Payment to ' || p_supplier || case p_from when 'ownerA' then ' (from Yusuf''s cash)' when 'ownerB' then ' (from Hunaid''s cash)' else '' end, null,
+    case when p_from = 'bank' then coalesce(p_method, 'Transfer') end);
+  for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
+    insert into public.allocations(movement_id, bill_id, amount) values (v_mid, r.id, r.amt);
+  end loop;
+  return v_mid;
+end $$;
+
+create or replace function public.receive_payment_manual(p_date date, p_customer text, p_mode text, p_lines jsonb, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+begin perform private.require_owner(); return private.do_receive(p_date, p_customer, p_mode, p_lines, p_method); end $$;
+
+create or replace function public.pay_bills_manual(p_date date, p_supplier text, p_from text, p_lines jsonb, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+begin perform private.require_owner(); return private.do_pay(p_date, p_supplier, p_from, p_lines, p_method); end $$;
+
+-- Accountant entries: today only, and money out only from the shop till. Owners can use them too.
+create or replace function public.acct_receive(p_customer text, p_mode text, p_lines jsonb, p_method text default null)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_user();
+  if p_mode not in ('Cash','Bank') then raise exception 'Choose cash or bank.'; end if;
+  return private.do_receive(private.shop_today(), p_customer, p_mode, p_lines, p_method);
+end $$;
+
+create or replace function public.acct_pay_supplier(p_supplier text, p_lines jsonb)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_user();
+  return private.do_pay(private.shop_today(), p_supplier, 'till', p_lines, null);
+end $$;
+
+create or replace function public.acct_expense(p_amount numeric, p_category text, p_note text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform private.require_user();
+  if p_category not in ('Direct','Indirect','Miscellaneous','Daily') then raise exception 'Choose a category.'; end if;
+  if coalesce(p_amount, 0) <= 0 then raise exception 'Enter the amount.'; end if;
+  return private.add_movement(private.shop_today(), 'till', 'expense', round(p_amount, 2), 'expense', coalesce(nullif(trim(p_note), ''), p_category), p_category, null);
+end $$;
 
 revoke all on all tables in schema public from anon, authenticated;
 grant select on all tables in schema public to authenticated;

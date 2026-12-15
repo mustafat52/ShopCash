@@ -51,7 +51,7 @@ export function allocMap(s) {
   return { inv, bill }
 }
 
-function statusOf(balanceDue, due, today) {
+export function statusOf(balanceDue, due, today) {
   if (balanceDue <= 0.005) return 'Paid'
   const d = diffDays(due, today)
   if (d < 0) return 'Overdue'

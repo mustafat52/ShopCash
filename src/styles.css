@@ -241,3 +241,15 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .history { border: 1px solid var(--line, #e3e6ea); border-radius: 8px; padding: 8px 12px; background: var(--surface, #fff); }
 .history > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .history[open] > summary { margin-bottom: 8px; }
+.field .static { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-weight: 600; }
+/* On a phone these tables become one card per row so nothing hides off to the side. */
+@media (max-width: 640px) {
+  .stack-tbl { min-width: 0; }
+  .stack-tbl, .stack-tbl tbody, .stack-tbl tr, .stack-tbl td { display: block; width: 100%; box-sizing: border-box; }
+  .stack-tbl thead { display: none; }
+  .stack-tbl tr { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; background: var(--surface); }
+  .stack-tbl td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 0; border: 0; text-align: right; }
+  .stack-tbl td::before { content: attr(data-label); color: var(--muted); font-size: 13px; text-align: left; }
+  .stack-tbl td.lbl { display: none; }
+  .stack-tbl tr.total { background: var(--soft); font-weight: 700; }
+}

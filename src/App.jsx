@@ -93,7 +93,7 @@ export default function App() {
 
   if (!owner) return (
     <div className="app">
-      <aside className="side"><div className="brand">Shop Cash</div><a className="on" href="#/">Sales register</a>
+      <aside className="side"><div className="brand">Shop Cash</div><a className="on" href="#/">Today's register</a>
         <div className="foot"><span>{s.user.name}</span>{logout}</div></aside>
       <main className="main"><OfflineBar online={pwa.online && !s.stale} /><PageGuide id="accountant" /><Accountant s={s} /></main>
     </div>

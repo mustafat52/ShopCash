@@ -63,7 +63,10 @@ async function loadAccountant() {
   const { data: v, error } = await sb.rpc('accountant_view')
   if (error) throw error
   return {
-    acctView: { date: v.date, till: v.till, nextInvoiceNo: v.nextInvoiceNo, customers: v.customers, unclosed: v.unclosed || [] },
+    acctView: { date: v.date, till: v.till, nextInvoiceNo: v.nextInvoiceNo, customers: v.customers, unclosed: v.unclosed || [],
+      openInvoices: (v.openInvoices || []).map((i) => ({ ...i, party: i.customer, amount: num(i.amount), discount: num(i.discount), balance: num(i.balance) })),
+      openBills: (v.openBills || []).map((b) => ({ ...b, party: b.supplier, amount: num(b.amount), discount: num(b.discount), balance: num(b.balance) })),
+      suppliers: v.suppliers || [], todayLog: (v.todayLog || []).map((m) => ({ ...m, amount: num(m.amount) })) },
     invoices: v.invoices.map((i) => ({ ...i, amount: num(i.amount), paidOverride: num(i.paid), discount: num(i.discount), remarks: i.remarks || '' })),
     movements: [], bills: [], statement: [], loans: [], statementOpening: 0,
     closedDays: v.closed ? { [v.date]: { by: v.closed.by, expected: num(v.closed.expected), counted: num(v.closed.counted), diff: num(v.closed.diff), reason: v.closed.reason, uncounted: !!v.closed.uncounted } } : {},
@@ -172,6 +175,9 @@ export const actions = {
   payBills: (a) => rpc('pay_bills', { p_date: a.date, p_supplier: a.supplier, p_amount: a.amount, p_from: a.from, p_method: a.method || null }),
   payBillsManual: (a) => rpc('pay_bills_manual', { p_date: a.date, p_supplier: a.supplier, p_from: a.from, p_lines: a.lines, p_method: a.method || null }),
   setDiscount: (a) => rpc('set_discount', { p_kind: a.kind, p_id: a.id, p_amount: a.amount || 0, p_date: a.date || null }),
+  acctReceive: (a) => rpc('acct_receive', { p_customer: a.customer, p_mode: a.mode, p_lines: a.lines, p_method: a.method || null }),
+  acctPaySupplier: (a) => rpc('acct_pay_supplier', { p_supplier: a.supplier, p_lines: a.lines }),
+  acctExpense: (a) => rpc('acct_expense', { p_amount: a.amount, p_category: a.category, p_note: a.note || '' }),
   addExpense: (a) => rpc('add_expense', { p_date: a.date, p_from: a.from, p_amount: a.amount, p_category: a.category, p_note: a.note || '' }),
   moveCash: (a) => rpc('move_cash', { p_date: a.date, p_kind: a.kind, p_owner: a.owner || null, p_amount: a.amount, p_note: a.note || '', p_category: a.category || null }),
   addBankEntry: (a) => rpc('add_bank_entry', { p_date: a.date, p_type: a.type, p_party: a.party || '', p_amount: a.amount, p_note: a.note || '', p_method: a.method || 'Transfer' }),
