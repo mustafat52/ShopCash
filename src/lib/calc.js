@@ -158,8 +158,21 @@ export function custodyBreakdown(s, owner) {
     deposited: sum((m) => m.from === owner && m.to === 'bank'),
     returned: sum((m) => m.from === owner && m.to === 'till'),
     spent: sum((m) => m.from === owner && m.to === 'expense'),
+    suppliers: sum((m) => m.from === owner && m.to === 'supplier'),
     kept: sum((m) => m.from === owner && m.to === 'personal'),
   }
+}
+
+/** One owner's cash, entry by entry: what came to him, where each amount went, and what he is carrying after each line. */
+export function ownerStatement(s, owner) {
+  const ms = s.movements.filter((m) => m.to === owner || m.from === owner).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id))
+  let run = 0
+  return ms.map((m) => {
+    const got = m.to === owner
+    run = round2(run + (got ? m.amount : -m.amount))
+    const where = got ? nameOf(m.from) : nameOf(m.to)
+    return { m, got, amount: m.amount, where, run }
+  })
 }
 
 export function statementInfo(s) {
@@ -170,6 +183,37 @@ export function statementInfo(s) {
   const notOnStatement = bankMovs.filter((m) => !matchedIds.has(m.id))
   const stmtBalance = round2(s.statementOpening + lines.reduce((a, l) => a + (l.in || 0) - (l.out || 0), 0))
   return { unmatchedLines, notOnStatement, stmtBalance, sysBalance: balance(s, 'bank') }
+}
+
+/** Everything that moved an account (the till or the bank) on one day, grouped into plain-language lines.
+ *  Built from the same ledger as every other figure, so opening + in - out always equals the closing balance. */
+export function dayBreakdown(s, acct, date) {
+  const rows = new Map()
+  const put = (dir, label, amt) => { const k = dir + '|' + label; const r = rows.get(k) || { dir, label, amount: 0, count: 0 }; r.amount = round2(r.amount + amt); r.count++; rows.set(k, r) }
+  for (const m of s.movements) {
+    if (m.date !== date) continue
+    const inn = m.to === acct, out = m.from === acct
+    if (!inn && !out) continue
+    const other = inn ? m.from : m.to
+    const note = String(m.note || '')
+    let label
+    if (other === 'customer') label = note.startsWith('Payment from') ? 'Collected from customers' : acct === 'till' ? 'Cash sales' : m.method === 'POS' ? 'Card (POS) sales' : 'Sales paid by transfer or cheque'
+    else if (other === 'supplier') label = 'Paid to suppliers'
+    else if (other === 'expense') label = /^bank charge/i.test(note) ? 'Bank charges' : 'Expenses'
+    else if (other === 'ownerA' || other === 'ownerB') label = inn ? (acct === 'till' ? `Returned by ${nameOf(other)}` : `Cash deposited by ${nameOf(other)}`) : `Taken by ${nameOf(other)}`
+    else if (other === 'bank') label = inn ? 'Withdrawn from the bank' : 'Banked from the till'
+    else if (other === 'till') label = inn ? 'Banked from the till' : 'Withdrawn for the till'
+    else if (other === 'loan') label = inn ? 'Loan received' : 'Loan installments'
+    else if (other === 'adjust') label = 'Count difference adjustment'
+    else if (other === 'equity') label = 'Opening balance'
+    else label = 'Other'
+    put(inn ? 'in' : 'out', label, m.amount)
+  }
+  const list = [...rows.values()]
+  const inn = round2(list.filter((r) => r.dir === 'in').reduce((a, r) => a + r.amount, 0))
+  const out = round2(list.filter((r) => r.dir === 'out').reduce((a, r) => a + r.amount, 0))
+  const opening = balanceBefore(s, acct, date)
+  return { opening, ins: list.filter((r) => r.dir === 'in'), outs: list.filter((r) => r.dir === 'out'), inn, out, closing: round2(opening + inn - out), system: balance(s, acct, date) }
 }
 
 export function dayTill(s, date) {

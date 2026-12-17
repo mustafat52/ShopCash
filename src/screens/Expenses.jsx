@@ -3,6 +3,7 @@ import { actions } from '../lib/data'
 import { balance, nameOf, ACCT_NAME } from '../lib/calc'
 import { todayStr, money, shortDate, monthStart, round2 } from '../lib/dates'
 import { Card, Field, useResult, Empty, ReverseLink, ExportButton } from '../components'
+import { PaidFromNote } from './Purchases'
 
 export const CATEGORIES = ['Direct', 'Indirect', 'Miscellaneous', 'Daily']
 
@@ -14,9 +15,14 @@ export default function Expenses({ s }) {
   const rows = s.movements.filter((m) => m.to === 'expense').sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id))
   const month = rows.filter((m) => m.date >= monthStart(t))
   const totals = CATEGORIES.map((c) => ({ c, v: round2(month.filter((m) => m.category === c).reduce((a, m) => a + m.amount, 0)) }))
+  const have = balance(s, f.from)
+  const amt = parseFloat(f.amount) || 0
   const submit = async (e) => {
     e.preventDefault()
-    if (res(await actions.addExpense({ date: f.date, from: f.from, amount: parseFloat(f.amount) || 0, category: f.category, note: f.note }), 'Expense saved.')) setF({ ...f, note: '', amount: '' })
+    if (!(amt > 0)) { res({ error: 'Enter the amount.' }); return }
+    if (amt > have + 0.005) { res({ error: `${ACCT_NAME[f.from]} only holds ${money(have)}. Lower the amount or pay from somewhere else.` }); return }
+    const owner = f.from === 'ownerA' || f.from === 'ownerB'
+    if (res(await actions.addExpense({ date: f.date, from: f.from, amount: amt, category: f.category, note: f.note }), owner ? `Expense saved. ${ACCT_NAME[f.from]} now carries ${money(round2(have - amt))}.` : 'Expense saved.')) setF({ ...f, note: '', amount: '' })
   }
   return (
     <>
@@ -30,10 +36,11 @@ export default function Expenses({ s }) {
             <Field label="Amount (AED)" id="ex-a"><input id="ex-a" inputMode="decimal" placeholder="0.00" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
             <Field label="Paid from" id="ex-f">
               <select id="ex-f" value={f.from} onChange={(e) => set('from', e.target.value)}>
-                {['till', 'bank', 'ownerA', 'ownerB'].map((a) => <option key={a} value={a}>{ACCT_NAME[a]} (holds {money(balance(s, a))})</option>)}
+                {['till', 'bank', 'ownerA', 'ownerB'].map((a) => <option key={a} value={a}>{a === 'till' ? 'Shop till, cash' : a === 'bank' ? 'Bank, transfer' : `${ACCT_NAME[a]}, carrying`} {money(balance(s, a))}</option>)}
               </select>
             </Field>
           </div>
+          <PaidFromNote who={f.from} have={have} amt={amt} what="expense" />
           <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" type="submit">Save expense</button></div>
         </form>
       </Card>

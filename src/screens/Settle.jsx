@@ -5,7 +5,7 @@ import { exactName, similarNames, normName } from '../lib/names'
 
 /** Money in or out against a person's open invoices or bills. The owner picks the person (or types a number), sees everything
  *  that is owed, and chooses which items this payment settles. kind: 'customer' | 'supplier'. */
-export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, history = true }) {
+export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, note, history = true }) {
   const cust = kind === 'customer'
   const word = cust ? 'invoice' : 'bill'
   const [f, setF] = useState({ party: '', no: '', date: todayStr(), amount: '' })
@@ -126,6 +126,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
               {overLine && !tooMuch && <div className="callout bad"><span>One line is more than that {word}'s balance.</span></div>}
               {overSource && <div className="callout bad"><span>{limitLabel} only holds {money(limit)}. Lower the amount or pay from somewhere else.</span></div>}
               {saving}
+              {typeof note === 'function' ? note(amt) : note}
             </>
           )}
           {history && <details className="history">

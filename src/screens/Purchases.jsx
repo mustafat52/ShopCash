@@ -40,6 +40,18 @@ function BillForm({ s }) {
   )
 }
 
+/** Shows the balance of the chosen "paid from" place before and after, so nobody pays out of an account that cannot cover it. */
+export function PaidFromNote({ who, have, amt, what }) {
+  if (who !== 'ownerA' && who !== 'ownerB') return null
+  const name = who === 'ownerA' ? 'Yusuf' : 'Hunaid'
+  const after = round2(have - amt)
+  return (
+    <div className={`callout ${after < -0.005 ? 'bad' : 'info'}`}>
+      <span>{name} is carrying <b>{money(have)}</b>.{amt > 0 ? <> After this {what} he will carry <b>{money(after)}</b>.</> : null} It is recorded in {name}'s cash history on the Cash with owners page.</span>
+    </div>
+  )
+}
+
 function PayBills({ s }) {
   const res = useResult()
   const all = useMemo(() => billsView(s).map((b) => ({ ...b, party: b.supplier })), [s])
@@ -49,17 +61,17 @@ function PayBills({ s }) {
   const fromName = { bank: 'The bank', till: 'The shop till', ownerA: 'Yusuf', ownerB: 'Hunaid' }[m.from]
   const onSave = async ({ date, party, lines, amount }) => {
     const r = await actions.payBillsManual({ date, supplier: party, from: m.from, method: m.from === 'bank' ? m.method : null, lines })
-    return res(r, `Payment of ${money(amount)} to ${party} recorded${m.from === 'ownerA' || m.from === 'ownerB' ? `, from ${fromName}'s cash` : ''}.`)
+    return res(r, `Payment of ${money(amount)} to ${party} recorded${m.from === 'ownerA' || m.from === 'ownerB' ? `. ${fromName} now carries ${money(round2(have - amount))}` : ''}.`)
   }
   return (
     <Card title="Pay a supplier" right="Pick the supplier, see every bill, and choose which ones this payment settles">
-      <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} limit={have} limitLabel={fromName}>
+      <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} limit={have} limitLabel={fromName} note={(amt) => <PaidFromNote who={m.from} have={have} amt={amt} what="payment" />}>
         <Field label="Paid from" id="pb-f">
           <select id="pb-f" value={m.from} onChange={(e) => setM({ ...m, from: e.target.value })}>
             <option value="bank">Bank (available {money(balance(s, 'bank'))})</option>
             <option value="till">Shop till (available {money(balance(s, 'till'))})</option>
-            <option value="ownerA">Yusuf, cash he is carrying ({money(balance(s, 'ownerA'))})</option>
-            <option value="ownerB">Hunaid, cash he is carrying ({money(balance(s, 'ownerB'))})</option>
+            <option value="ownerA">Yusuf, carrying {money(balance(s, 'ownerA'))}</option>
+            <option value="ownerB">Hunaid, carrying {money(balance(s, 'ownerB'))}</option>
           </select>
         </Field>
         {m.from === 'bank' && <Field label="Bank method" id="pb-x"><select id="pb-x" value={m.method} onChange={(e) => setM({ ...m, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
@@ -124,7 +136,7 @@ export function BillPanel({ s, id, onClose }) {
             <div className="fgrid">
               <Field label="Amount (AED)" id="bp-a"><input id="bp-a" inputMode="decimal" placeholder={`Up to ${money(bill.balance)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
               <Field label="Date" id="bp-d"><input id="bp-d" type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-              <Field label="Paid from" id="bp-f"><select id="bp-f" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="bank">Bank (available {money(balance(s, 'bank'))})</option><option value="till">Shop till (available {money(balance(s, 'till'))})</option><option value="ownerA">Yusuf's cash ({money(balance(s, 'ownerA'))})</option><option value="ownerB">Hunaid's cash ({money(balance(s, 'ownerB'))})</option></select></Field>
+              <Field label="Paid from" id="bp-f"><select id="bp-f" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="bank">Bank (available {money(balance(s, 'bank'))})</option><option value="till">Shop till (available {money(balance(s, 'till'))})</option><option value="ownerA">Yusuf, carrying {money(balance(s, 'ownerA'))}</option><option value="ownerB">Hunaid, carrying {money(balance(s, 'ownerB'))}</option></select></Field>
               {f.from === 'bank' && <Field label="Bank method" id="bp-x"><select id="bp-x" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
             </div>
             {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(bill.balance)} that is owed.</span></div>}

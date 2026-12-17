@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { actions } from '../lib/data'
-import { balance, custodyAge, custodyBreakdown, nameOf, ACCT_NAME } from '../lib/calc'
+import { balance, custodyAge, custodyBreakdown, ownerStatement, nameOf, ACCT_NAME } from '../lib/calc'
 import { todayStr, diffDays, money, shortDate } from '../lib/dates'
-import { Card, Field, Tile, useResult, Empty, ReverseLink } from '../components'
+import { Card, Field, Tile, Tabs, useResult, Empty, ReverseLink } from '../components'
 import { CATEGORIES } from './Expenses'
 
 const KINDS = [
@@ -19,10 +19,34 @@ function OwnerCard({ s, o }) {
         <span>Taken in total</span><span className="num">{money(b.taken)}</span>
         <span>Deposited</span><span className="num">{money(b.deposited)}</span>
         <span>Returned to till</span><span className="num">{money(b.returned)}</span>
-        <span>Spent for business</span><span className="num">{money(b.spent)}</span>
+        <span>Spent on expenses</span><span className="num">{money(b.spent)}</span>
+        <span>Paid to suppliers</span><span className="num">{money(b.suppliers)}</span>
         {b.kept > 0.005 && <><span>Kept personally (earlier entries)</span><span className="num">{money(b.kept)}</span></>}
       </div>
     </Tile>
+  )
+}
+
+/** One owner's story: cash received, and where each amount of it went, with the balance he is carrying after every line. */
+function OwnerStatement({ s, owner }) {
+  const rows = ownerStatement(s, owner)
+  const gave = rows.filter((r) => !r.got)
+  const byWhere = {}
+  for (const r of gave) byWhere[r.where] = (byWhere[r.where] || 0) + r.amount
+  if (!rows.length) return <Empty>{ACCT_NAME[owner]} has no cash movements yet.</Empty>
+  return (
+    <div className="stack">
+      <div className="chips" aria-label={`Where ${ACCT_NAME[owner]}'s cash went`}>
+        {Object.entries(byWhere).map(([k, v]) => <span key={k} className="chip static">{k}: <b>{money(v)}</b></span>)}
+      </div>
+      <div className="tw"><table className="stack-tbl">
+        <thead><tr><th>Date</th><th>What</th><th>Entered by</th><th className="num">Received</th><th className="num">Gave</th><th className="num">Carrying after</th><th /></tr></thead>
+        <tbody>{[...rows].reverse().slice(0, 80).map((r) => (
+          <tr key={r.m.id}><td data-label="Date">{shortDate(r.m.date)}</td><td data-label="What">{r.m.note}<div className="muted small">{r.got ? `From ${r.where}` : `To ${r.where}`}</div></td><td data-label="Entered by">{r.m.by}</td>
+            <td className="num" data-label="Received">{r.got ? money(r.amount) : '-'}</td><td className="num" data-label="Gave">{r.got ? '-' : money(r.amount)}</td><td className="num" data-label="Carrying after"><b>{money(r.run)}</b></td><td><ReverseLink s={s} entry={r.m} /></td></tr>
+        ))}</tbody>
+      </table></div>
+    </div>
   )
 }
 
@@ -30,6 +54,7 @@ export default function Custody({ s }) {
   const res = useResult()
   const t = todayStr()
   const [kind, setKind] = useState('take')
+  const [view, setView] = useState('all')
   const [f, setF] = useState({ owner: 'ownerA', amount: '', note: '', category: 'Miscellaneous', date: t })
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
   const submit = async (e) => {
@@ -57,8 +82,9 @@ export default function Custody({ s }) {
           <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn primary" type="submit">Save</button></div>
         </form>
       </Card>
-      <Card title="Cash movements">
-        {rows.length ? (
+      <Card title="Cash movements" right="Everything that went in or out of an owner's cash">
+        <Tabs value={view} onChange={setView} options={[['all', 'All'], ['ownerA', 'Yusuf'], ['ownerB', 'Hunaid']]} />
+        {view !== 'all' ? <OwnerStatement s={s} owner={view} /> : rows.length ? (
           <div className="tw"><table>
             <thead><tr><th>Date</th><th>What</th><th>From</th><th>To</th><th>Entered by</th><th className="num">Amount</th><th /></tr></thead>
             <tbody>{rows.slice(0, 40).map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.note}</td><td>{nameOf(m.from)}</td><td>{nameOf(m.to)}</td><td>{m.by}</td><td className="num">{money(m.amount)}</td><td><ReverseLink s={s} entry={m} /></td></tr>)}</tbody>

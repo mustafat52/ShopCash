@@ -311,3 +311,4 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 @media (max-width: 760px) { .dash-total b { font-size: 34px; } .dash-att { grid-template-columns: 1fr; } .dash-pair, .dash-next { grid-template-columns: 1fr; } }
 .dash-hero { justify-content: space-between; }
 .att .btn { white-space: nowrap; flex: none; }
+.chip.static { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; cursor: default; background: var(--info-bg); border-color: var(--line); font-size: 13px; }
