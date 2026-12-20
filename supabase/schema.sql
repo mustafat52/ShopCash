@@ -1413,6 +1413,29 @@ begin
   perform private.log_activity('Sale edited', 'Invoice ' || i.no || ': was ' || v_before || '; now ' || v_after || '. Reason: ' || trim(p_reason), v_amt);
 end $$;
 
+
+-- ---------------------------------------------------------------- v8: pay a supplier with a post-dated cheque (PDC)
+-- No money moves when the cheque is written. The cheque date becomes the due date of the bills it covers, so they show under
+-- "Cheques clearing" until the cheque is cashed; the payment is then recorded as a bank payment on that day.
+create or replace function public.set_bill_pdc(p_supplier text, p_lines jsonb, p_date date) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare x jsonb; b record; v_total numeric := 0; v_nos text := ''; v_sup text := private.canon_name('supplier', p_supplier);
+begin
+  perform private.require_owner();
+  if p_date is null or p_date <= private.shop_today() then raise exception 'A post-dated cheque must carry a future date.'; end if;
+  if p_lines is null or jsonb_array_length(p_lines) = 0 then raise exception 'Choose the bills this cheque is for.'; end if;
+  for x in select * from jsonb_array_elements(p_lines) loop
+    select bl.id, bl.no, bl.supplier, bb.balance into b from public.bills bl join private.bill_bal bb on bb.id = bl.id where bl.id = (x->>'id')::bigint for update of bl;
+    if not found then raise exception 'Bill not found.'; end if;
+    if private.canon_name('supplier', b.supplier) <> v_sup then raise exception 'Bill % does not belong to %.', b.no, v_sup; end if;
+    if b.balance <= 0.005 then raise exception 'Bill % is already settled.', b.no; end if;
+    if round((x->>'amount')::numeric, 2) > b.balance + 0.005 then raise exception 'The cheque amount for bill % is more than the % still owed.', b.no, b.balance; end if;
+    update public.bills set pdc_date = p_date where id = b.id;
+    v_total := v_total + round((x->>'amount')::numeric, 2); v_nos := v_nos || case when v_nos = '' then '' else ', ' end || b.no;
+  end loop;
+  perform private.log_activity('Cheque issued', 'Post-dated cheque to ' || v_sup || ' dated ' || p_date || ' for bill(s) ' || v_nos, v_total);
+end $$;
+
 revoke all on all tables in schema public from anon, authenticated;
 grant select on all tables in schema public to authenticated;
 revoke execute on all functions in schema public from public, anon;

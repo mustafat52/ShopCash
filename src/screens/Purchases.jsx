@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions, allocateOldestFirst, nextBillNo } from '../lib/data'
 import { billsView, balance, searchTotals, nameOf } from '../lib/calc'
-import { todayStr, money, shortDate, round2 } from '../lib/dates'
+import { todayStr, money, shortDate, round2, addDays } from '../lib/dates'
 import { Card, Field, StatusPill, Tabs, Tile, useResult, Empty, ReasonDialog, ReverseLink, ExportButton } from '../components'
 import { DiscountCell } from './Sales'
 import { Settle } from './Settle'
@@ -56,25 +56,31 @@ export function PayBills({ s, supplier = '', title }) {
   const res = useResult()
   const all = useMemo(() => billsView(s).map((b) => ({ ...b, party: b.supplier })), [s])
   const names = useMemo(() => uniqueNames(all.map((b) => b.supplier)), [all])
-  const [m, setM] = useState({ from: 'till', method: 'Transfer' })
-  const have = balance(s, m.from)
-  const fromName = { bank: 'The bank', till: 'The shop till', ownerA: 'Yusuf', ownerB: 'Hunaid' }[m.from]
+  const [m, setM] = useState({ from: 'till', method: 'Transfer', pdc: '' })
+  const pdc = m.from === 'pdc'
+  const have = pdc ? undefined : balance(s, m.from)
+  const fromName = { bank: 'The bank', till: 'The shop till' }[m.from]
   const onSave = async ({ date, party, lines, amount }) => {
+    if (pdc) {
+      const r = await actions.setBillPdc({ supplier: party, lines, date: m.pdc })
+      return res(r, `Cheque of ${money(amount)} to ${party} dated ${shortDate(m.pdc)} recorded. The bills are due on that date and show under Cheques clearing.`)
+    }
     const r = await actions.payBillsManual({ date, supplier: party, from: m.from, method: m.from === 'bank' ? m.method : null, lines })
-    return res(r, `Payment of ${money(amount)} to ${party} recorded${m.from === 'ownerA' || m.from === 'ownerB' ? `. ${fromName} now carries ${money(round2(have - amount))}` : ''}.`)
+    return res(r, `Payment of ${money(amount)} to ${party} recorded.`)
   }
   return (
     <Card title={title || 'Pay a supplier'} right={supplier ? 'Choose which bills this payment settles' : 'Pick the supplier, see every bill, and choose which ones this payment settles'}>
       <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} lockParty={!!supplier} initialParty={supplier} history={!supplier}
-        profileHref={(n) => '#/supplier/' + encodeURIComponent(n)} onPickParty={supplier ? undefined : (n) => { location.hash = '#/supplier/' + encodeURIComponent(n) }} limit={have} limitLabel={fromName} note={(amt) => <PaidFromNote who={m.from} have={have} amt={amt} what="payment" />}>
+        profileHref={(n) => '#/supplier/' + encodeURIComponent(n)} onPickParty={supplier ? undefined : (n) => { location.hash = '#/supplier/' + encodeURIComponent(n) }} limit={have} limitLabel={fromName} blocked={pdc && !m.pdc} blockedText="Enter the cheque date first." saveLabel={pdc ? 'Save cheque' : 'Save payment'}
+        note={pdc ? () => <div className="callout"><span>No money leaves today. The cheque date becomes the due date of these bills and they show under Cheques clearing. When the cheque is cashed, record it with Bank transfer (method Cheque).</span></div> : undefined}>
         <Field label="Paid from" id="pb-f">
           <select id="pb-f" value={m.from} onChange={(e) => setM({ ...m, from: e.target.value })}>
-            <option value="bank">Bank (available {money(balance(s, 'bank'))})</option>
-            <option value="till">Shop till (available {money(balance(s, 'till'))})</option>
-            <option value="ownerA">Yusuf, carrying {money(balance(s, 'ownerA'))}</option>
-            <option value="ownerB">Hunaid, carrying {money(balance(s, 'ownerB'))}</option>
+            <option value="till">Cash (shop till, available {money(balance(s, 'till'))})</option>
+            <option value="pdc">PDC (post-dated cheque)</option>
+            <option value="bank">Bank transfer (available {money(balance(s, 'bank'))})</option>
           </select>
         </Field>
+        {pdc && <Field label="Cheque date" id="pb-pd"><input id="pb-pd" type="date" min={addDays(todayStr(), 1)} value={m.pdc} onChange={(e) => setM({ ...m, pdc: e.target.value })} /></Field>}
         {m.from === 'bank' && <Field label="Bank method" id="pb-x"><select id="pb-x" value={m.method} onChange={(e) => setM({ ...m, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
       </Settle>
     </Card>
@@ -85,7 +91,7 @@ export function PayBills({ s, supplier = '', title }) {
 export function BillPanel({ s, id, onClose }) {
   const res = useResult()
   const bill = billsView(s).find((b) => b.id === id)
-  const [f, setF] = useState({ amount: '', date: todayStr(), from: 'till', method: 'Transfer' })
+  const [f, setF] = useState({ amount: '', date: todayStr(), from: 'till', method: 'Transfer', pdc: '' })
   const [cancelling, setCancelling] = useState(false)
   const first = useRef(null)
   useEffect(() => {
@@ -104,8 +110,10 @@ export function BillPanel({ s, id, onClose }) {
   const tooMuch = amt > bill.balance + 0.005
   const save = async (e) => {
     e.preventDefault()
-    const r = await actions.payBillsManual({ date: f.date, supplier: bill.supplier, from: f.from, method: f.from === 'bank' ? f.method : null, lines: [{ id: bill.id, amount: amt }] })
-    if (res(r, `Payment of ${money(amt)} recorded against bill ${bill.no}.`)) setF({ ...f, amount: '' })
+    const r = f.from === 'pdc'
+      ? await actions.setBillPdc({ supplier: bill.supplier, lines: [{ id: bill.id, amount: amt }], date: f.pdc })
+      : await actions.payBillsManual({ date: f.date, supplier: bill.supplier, from: f.from, method: f.from === 'bank' ? f.method : null, lines: [{ id: bill.id, amount: amt }] })
+    if (res(r, f.from === 'pdc' ? `Cheque of ${money(amt)} dated ${shortDate(f.pdc)} recorded against bill ${bill.no}.` : `Payment of ${money(amt)} recorded against bill ${bill.no}.`)) setF({ ...f, amount: '' })
   }
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
@@ -137,13 +145,14 @@ export function BillPanel({ s, id, onClose }) {
             <div className="fgrid">
               <Field label="Amount (AED)" id="bp-a"><input id="bp-a" inputMode="decimal" placeholder={`Up to ${money(bill.balance)}`} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
               <Field label="Date" id="bp-d"><input id="bp-d" type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-              <Field label="Paid from" id="bp-f"><select id="bp-f" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="bank">Bank (available {money(balance(s, 'bank'))})</option><option value="till">Shop till (available {money(balance(s, 'till'))})</option><option value="ownerA">Yusuf, carrying {money(balance(s, 'ownerA'))}</option><option value="ownerB">Hunaid, carrying {money(balance(s, 'ownerB'))}</option></select></Field>
+              <Field label="Paid from" id="bp-f"><select id="bp-f" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })}><option value="till">Cash (shop till, available {money(balance(s, 'till'))})</option><option value="pdc">PDC (post-dated cheque)</option><option value="bank">Bank transfer (available {money(balance(s, 'bank'))})</option></select></Field>
+              {f.from === 'pdc' && <Field label="Cheque date" id="bp-pd"><input id="bp-pd" type="date" min={addDays(todayStr(), 1)} value={f.pdc} onChange={(e) => setF({ ...f, pdc: e.target.value })} /></Field>}
               {f.from === 'bank' && <Field label="Bank method" id="bp-x"><select id="bp-x" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
             </div>
             {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(bill.balance)} that is owed.</span></div>}
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               <button type="button" className="btn" onClick={() => setF({ ...f, amount: String(bill.balance) })}>Fill the full balance</button>
-              <button type="submit" className="btn primary" disabled={!(amt > 0) || tooMuch}>Save payment</button>
+              <button type="submit" className="btn primary" disabled={!(amt > 0) || tooMuch || (f.from === 'pdc' && !f.pdc)}>{f.from === 'pdc' ? 'Save cheque' : 'Save payment'}</button>
             </div>
           </form>
         ) : <div className="callout" style={{ marginTop: 16 }}><span>This bill is settled, so it is locked. If it was entered by mistake, cancel it below.</span></div>}

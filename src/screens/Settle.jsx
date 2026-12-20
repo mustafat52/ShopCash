@@ -5,7 +5,7 @@ import { exactName, similarNames, normName } from '../lib/names'
 
 /** Money in or out against a person's open invoices or bills. The owner picks the person (or types a number), sees everything
  *  that is owed, and chooses which items this payment settles. kind: 'customer' | 'supplier'. */
-export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, note, history = true, lockParty = false, initialParty = '', profileHref, onPickParty }) {
+export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, note, history = true, lockParty = false, initialParty = '', profileHref, onPickParty, blocked = false, blockedText = '', saveLabel = 'Save payment' }) {
   const cust = kind === 'customer'
   const word = cust ? 'invoice' : 'bill'
   const [f, setF] = useState({ party: initialParty, no: '', date: todayStr(), amount: '' })
@@ -62,7 +62,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
 
 
   const near = f.party.trim() && !party ? similarNames(f.party, names) : []
-  const ready = party && amt > 0 && !tooMuch && !overLine && !overSource && Math.abs(allocated - amt) < 0.005
+  const ready = party && amt > 0 && !tooMuch && !overLine && !overSource && !blocked && Math.abs(allocated - amt) < 0.005
 
   const submit = async (e) => {
     e.preventDefault()
@@ -127,6 +127,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
               </table></div>
               {tooMuch && <div className="callout bad"><span>{money(amt)} is more than the {money(owes)} that is owed.</span></div>}
               {overLine && !tooMuch && <div className="callout bad"><span>One line is more than that {word}'s balance.</span></div>}
+              {blocked && blockedText && <div className="callout"><span>{blockedText}</span></div>}
               {overSource && <div className="callout bad"><span>{limitLabel} only holds {money(limit)}. Lower the amount or pay from somewhere else.</span></div>}
               {saving}
               {typeof note === 'function' ? note(amt) : note}
@@ -144,7 +145,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
         </>
       )}
       <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn primary" type="submit" disabled={!ready}>{cust ? 'Save payment' : 'Save payment'}</button>
+        <button className="btn primary" type="submit" disabled={!ready}>{saveLabel}</button>
       </div>
     </form>
   )

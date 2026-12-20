@@ -173,6 +173,7 @@ export const actions = {
   receivePaymentManual: (a) => rpc('receive_payment_manual', { p_date: a.date, p_customer: a.customer, p_mode: a.mode, p_lines: a.lines, p_method: a.method || null }),
   addBill: (a) => rpc('add_bill', { p_date: a.date, p_no: String(a.no), p_supplier: a.supplier, p_amount: a.amount, p_terms: Number(a.terms) || 0, p_pdc: a.pdcDate || null, p_supplier_inv: a.supplierInv || '', p_remarks: a.remarks || '', p_discount: a.discount || 0 }),
   payBills: (a) => rpc('pay_bills', { p_date: a.date, p_supplier: a.supplier, p_amount: a.amount, p_from: a.from, p_method: a.method || null }),
+  setBillPdc: (a) => rpc('set_bill_pdc', { p_supplier: a.supplier, p_lines: a.lines, p_date: a.date }),
   payBillsManual: (a) => rpc('pay_bills_manual', { p_date: a.date, p_supplier: a.supplier, p_from: a.from, p_lines: a.lines, p_method: a.method || null }),
   setDiscount: (a) => rpc('set_discount', { p_kind: a.kind, p_id: a.id, p_amount: a.amount || 0, p_date: a.date || null }),
   acctReceive: (a) => rpc('acct_receive', { p_customer: a.customer, p_mode: a.mode, p_lines: a.lines, p_method: a.method || null }),
