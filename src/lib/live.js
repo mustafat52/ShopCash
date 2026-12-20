@@ -190,6 +190,7 @@ export const actions = {
   saveSettings: (obj) => rpc('save_settings', { p: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, String(v ?? '')])) }),
   saveActual: (a) => rpc('save_actual', { p_month: a.month, p_sales: a.sales === '' || a.sales == null ? null : Number(a.sales), p_gp: a.gp === '' || a.gp == null ? null : Number(a.gp) }),
   reverseEntry: (a) => (String(a.reason || '').trim() ? rpc('reverse_entry', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
+  editInvoice: (a) => (String(a.reason || '').trim() ? rpc('edit_invoice', { p_id: a.id, p_customer: a.customer, p_amount: a.amount, p_discount: a.discount || 0, p_terms: a.terms === '' || a.terms == null ? null : Number(a.terms), p_remarks: a.remarks || '', p_reason: a.reason }) : { error: 'Enter the reason for the change.' }),
   voidSale: (a) => (String(a.reason || '').trim() ? rpc('void_sale', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
   voidBill: (a) => (String(a.reason || '').trim() ? rpc('void_bill', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
   async activityFeed() {

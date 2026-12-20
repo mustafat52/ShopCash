@@ -1375,6 +1375,44 @@ begin
   return private.add_movement(private.shop_today(), 'till', 'expense', round(p_amount, 2), 'expense', coalesce(nullif(trim(p_note), ''), p_category), p_category, null);
 end $$;
 
+
+-- ---------------------------------------------------------------- v7: owner can edit a sale
+-- Customer, amount, discount, credit terms and remarks can be corrected, with a reason that is kept in the activity log.
+-- Money already received is never touched: the new amount (after discount) cannot be less than what has been received.
+-- The invoice date and number stay as they are (the money was recorded on that day); a wrong date means cancel and re-enter.
+create or replace function public.edit_invoice(
+  p_id bigint, p_customer text, p_amount numeric, p_discount numeric, p_terms int, p_remarks text, p_reason text
+) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare i public.invoices; v_paid numeric; v_amt numeric := round(p_amount, 2); v_disc numeric := round(coalesce(p_discount, 0), 2);
+        v_name text := private.canon_name('customer', p_customer); v_bal numeric; v_type text; v_terms int; v_before text; v_after text;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  select * into i from public.invoices where id = p_id for update;
+  if not found then raise exception 'Invoice not found.'; end if;
+  if i.voided_at is not null then raise exception 'This sale is cancelled and cannot be edited.'; end if;
+  if exists (select 1 from public.closed_days where date = i.date) then raise exception 'That day (%) is closed. Reopen it first to edit this sale.', i.date; end if;
+  if coalesce(v_amt, 0) <= 0 then raise exception 'Enter the sale amount.'; end if;
+  if v_disc < 0 then raise exception 'The discount cannot be negative.'; end if;
+  select coalesce(sum(amount), 0) into v_paid from public.allocations where invoice_id = p_id;
+  v_bal := round(v_amt - v_disc - v_paid, 2);
+  if v_bal < -0.005 then
+    raise exception '% has already been received on this sale. The amount after discount cannot be less than that. Reverse a payment first if it was wrong.', v_paid; end if;
+  v_type := i.type; v_terms := coalesce(p_terms, i.terms, 0);
+  if v_bal > 0.005 then
+    if v_name = 'Cash customer' then raise exception 'Enter the customer''s name. A sale that is not paid in full is followed up by name.'; end if;
+    v_type := 'Credit';
+  end if;
+  if v_type <> 'Credit' then v_terms := 0; end if;
+  v_before := i.customer || ', ' || i.amount || ' less ' || i.discount || ' discount, ' || i.terms || ' days';
+  v_after  := v_name || ', ' || v_amt || ' less ' || v_disc || ' discount, ' || v_terms || ' days';
+  update public.invoices set customer = v_name, amount = v_amt, discount = v_disc, type = v_type, terms = v_terms,
+         remarks = coalesce(p_remarks, ''),
+         discount_date = case when v_disc <= 0 then null when v_disc is distinct from i.discount then private.shop_today() else i.discount_date end
+   where id = p_id;
+  perform private.log_activity('Sale edited', 'Invoice ' || i.no || ': was ' || v_before || '; now ' || v_after || '. Reason: ' || trim(p_reason), v_amt);
+end $$;
+
 revoke all on all tables in schema public from anon, authenticated;
 grant select on all tables in schema public to authenticated;
 revoke execute on all functions in schema public from public, anon;

@@ -52,11 +52,11 @@ export function PaidFromNote({ who, have, amt, what }) {
   )
 }
 
-function PayBills({ s }) {
+export function PayBills({ s, supplier = '', title }) {
   const res = useResult()
   const all = useMemo(() => billsView(s).map((b) => ({ ...b, party: b.supplier })), [s])
   const names = useMemo(() => uniqueNames(all.map((b) => b.supplier)), [all])
-  const [m, setM] = useState({ from: 'bank', method: 'Transfer' })
+  const [m, setM] = useState({ from: 'till', method: 'Transfer' })
   const have = balance(s, m.from)
   const fromName = { bank: 'The bank', till: 'The shop till', ownerA: 'Yusuf', ownerB: 'Hunaid' }[m.from]
   const onSave = async ({ date, party, lines, amount }) => {
@@ -64,8 +64,9 @@ function PayBills({ s }) {
     return res(r, `Payment of ${money(amount)} to ${party} recorded${m.from === 'ownerA' || m.from === 'ownerB' ? `. ${fromName} now carries ${money(round2(have - amount))}` : ''}.`)
   }
   return (
-    <Card title="Pay a supplier" right="Pick the supplier, see every bill, and choose which ones this payment settles">
-      <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} limit={have} limitLabel={fromName} note={(amt) => <PaidFromNote who={m.from} have={have} amt={amt} what="payment" />}>
+    <Card title={title || 'Pay a supplier'} right={supplier ? 'Choose which bills this payment settles' : 'Pick the supplier, see every bill, and choose which ones this payment settles'}>
+      <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} lockParty={!!supplier} initialParty={supplier} history={!supplier}
+        profileHref={(n) => '#/supplier/' + encodeURIComponent(n)} onPickParty={supplier ? undefined : (n) => { location.hash = '#/supplier/' + encodeURIComponent(n) }} limit={have} limitLabel={fromName} note={(amt) => <PaidFromNote who={m.from} have={have} amt={amt} what="payment" />}>
         <Field label="Paid from" id="pb-f">
           <select id="pb-f" value={m.from} onChange={(e) => setM({ ...m, from: e.target.value })}>
             <option value="bank">Bank (available {money(balance(s, 'bank'))})</option>
@@ -84,7 +85,7 @@ function PayBills({ s }) {
 export function BillPanel({ s, id, onClose }) {
   const res = useResult()
   const bill = billsView(s).find((b) => b.id === id)
-  const [f, setF] = useState({ amount: '', date: todayStr(), from: 'bank', method: 'Transfer' })
+  const [f, setF] = useState({ amount: '', date: todayStr(), from: 'till', method: 'Transfer' })
   const [cancelling, setCancelling] = useState(false)
   const first = useRef(null)
   useEffect(() => {
@@ -178,6 +179,39 @@ export function BillsTable({ rows, onOpen, empty = 'No bills.' }) {
   )
 }
 
+function SuppliersOverview({ s }) {
+  const rows = useMemo(() => {
+    const by = new Map()
+    for (const b of billsView(s)) {
+      const k = (exactName(b.supplier, [...by.values()].map((x) => x.name)) || b.supplier)
+      const r = by.get(k.toLowerCase().trim()) || { name: k, open: 0, due: 0, over: 0, next: null }
+      if (b.balance > 0.005) {
+        r.open += 1; r.due = round2(r.due + b.balance)
+        if (b.status === 'Overdue') r.over = round2(r.over + b.balance)
+        if (!r.next || b.due < r.next) r.next = b.due
+      }
+      by.set(k.toLowerCase().trim(), r)
+    }
+    return [...by.values()].sort((a, b) => b.due - a.due || a.name.localeCompare(b.name))
+  }, [s])
+  if (!rows.length) return null
+  return (
+    <Card title="Suppliers" right="Click a name to see all his bills, history and next payment">
+      <div className="tw"><table className="stack-tbl">
+        <thead><tr><th>Supplier</th><th className="num">Open bills</th><th className="num">Total due</th><th className="num">Overdue</th><th>Next due</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.name}>
+            <td data-label="Supplier"><a className="linkbtn invno" href={'#/supplier/' + encodeURIComponent(r.name)}>{r.name}</a></td>
+            <td className="num" data-label="Open bills">{r.open}</td>
+            <td className="num" data-label="Total due">{money(r.due)}</td>
+            <td className={`num ${r.over ? 'bad' : ''}`} data-label="Overdue">{r.over ? money(r.over) : ''}</td>
+            <td data-label="Next due">{r.next ? shortDate(r.next) : <span className="muted">Nothing due</span>}</td>
+          </tr>))}</tbody>
+      </table></div>
+    </Card>
+  )
+}
+
 export default function Purchases({ s }) {
   const all = useMemo(() => billsView(s), [s])
   const [q, setQ] = useState('')
@@ -194,6 +228,7 @@ export default function Purchases({ s }) {
       <div className="topbar"><div><h1>Purchases and bills</h1><div className="muted">What we owe suppliers, and every payment against it</div></div></div>
       <BillForm s={s} />
       <PayBills s={s} />
+      <SuppliersOverview s={s} />
       <Card title="Search and follow up" right={<ExportButton name="bills" rows={rows} columns={[['Date', (b) => b.date], ['Bill', (b) => b.no], ['Supplier', (b) => b.supplier], ['Supplier invoice', (b) => b.supplierInv], ['Due', (b) => b.due], ['Amount', (b) => b.amount], ['Paid', (b) => b.paid], ['Discount', (b) => b.discount || 0], ['Balance', (b) => b.balance], ['Status', (b) => b.status], ['Remarks', (b) => b.remarks]]} />}>
         <div className="find">
           <input type="search" placeholder="Search by supplier name, bill no. or their invoice no." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search bills" />

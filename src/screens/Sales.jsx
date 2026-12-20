@@ -14,7 +14,7 @@ export function SaleForm({ s, fixedDate = false, onSaved }) {
   const res = useResult()
   const today = todayStr()
   const customers = useMemo(() => uniqueNames((s.acctView?.customers || s.invoices.map((i) => i.customer)).filter((c) => !isUnnamed(c))), [s.invoices, s.acctView])
-  const blank = () => ({ date: today, no: nextInvoiceNo(s), customer: CASH_CUSTOMER, type: 'Cash', amount: '', terms: '30', received: '', mode: 'Cash', method: 'Transfer', discount: '', remarks: '' })
+  const blank = () => ({ date: today, no: nextInvoiceNo(s), customer: '', type: 'Cash', amount: '', terms: '30', received: '', mode: 'Cash', method: 'Transfer', discount: '', remarks: '' })
   const [f, setF] = useState(blank)
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
   const amount = parseFloat(f.amount) || 0
@@ -33,7 +33,7 @@ export function SaleForm({ s, fixedDate = false, onSaved }) {
   const nameShown = type === 'Credit' && !named ? '' : f.customer
   const near = type === 'Credit' || named ? similarNames(f.customer, customers) : []
   const matched = named ? exactName(f.customer, customers) : null
-  const chooseType = (t) => setF((p) => ({ ...p, type: t, terms: t === 'Credit' ? p.terms || '30' : p.terms, customer: t !== 'Credit' && isUnnamed(p.customer) ? CASH_CUSTOMER : p.customer }))
+  const chooseType = (t) => setF((p) => ({ ...p, type: t, terms: t === 'Credit' ? p.terms || '30' : p.terms, customer: isUnnamed(p.customer) ? '' : p.customer }))
   const setName = (v) => set('customer', v)
 
   const submit = async (e) => {
@@ -125,6 +125,48 @@ export function printInvoice(s, inv, payments) {
 }
 
 /** One invoice in full: details, the payments received against it, and (while money is still owed) receive a payment or give a discount. */
+function EditInvoice({ s, inv, onDone }) {
+  const res = useResult()
+  const customers = useMemo(() => uniqueNames(s.invoices.map((i) => i.customer).filter((c) => !isUnnamed(c))), [s.invoices])
+  const [f, setF] = useState({ customer: isUnnamed(inv.customer) ? '' : inv.customer, amount: String(inv.amount), discount: inv.discount ? String(inv.discount) : '', terms: String(inv.terms || 30), remarks: inv.remarks || '', reason: '' })
+  const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
+  const amount = parseFloat(f.amount) || 0, discount = parseFloat(f.discount) || 0
+  const left = round2(amount - discount - inv.paid)
+  const named = !isUnnamed(f.customer)
+  const tooLow = left < -0.005
+  const needName = left > 0.005 && !named
+  const near = named ? similarNames(f.customer, customers) : []
+  const matched = named ? exactName(f.customer, customers) : null
+  const ok = amount > 0 && !tooLow && !needName && f.reason.trim()
+  const save = async (e) => {
+    e.preventDefault()
+    const r = await actions.editInvoice({ id: inv.id, customer: matched || (named ? f.customer.trim() : CASH_CUSTOMER), amount, discount, terms: f.terms, remarks: f.remarks, reason: f.reason })
+    if (res(r, `Invoice ${inv.no} updated.`)) onDone()
+  }
+  return (
+    <form className="stack" onSubmit={save} style={{ marginTop: 16, padding: 14, border: '1px solid var(--line)', borderRadius: 10 }}>
+      <h3 style={{ margin: 0, fontSize: 14 }}>Edit invoice {inv.no}</h3>
+      <div className="muted small">Already received on this invoice: {money(inv.paid)}. That money stays where it was recorded. The date and number cannot be changed; if either is wrong, cancel the sale and enter it again.</div>
+      <div className="fgrid">
+        <Field label="Customer" id="ei-c"><input id="ei-c" list="ei-names" autoComplete="off" placeholder={CASH_CUSTOMER} value={f.customer} onChange={(e) => set('customer', e.target.value)} /><datalist id="ei-names">{customers.map((c) => <option key={c} value={c} />)}</datalist></Field>
+        <Field label="Sale amount (AED)" id="ei-a"><input id="ei-a" inputMode="decimal" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
+        <Field label="Discount (AED)" id="ei-d"><input id="ei-d" inputMode="decimal" value={f.discount} onChange={(e) => set('discount', e.target.value)} /></Field>
+        <Field label="Credit terms (days)" id="ei-t"><input id="ei-t" inputMode="numeric" value={f.terms} onChange={(e) => set('terms', e.target.value)} /></Field>
+      </div>
+      <Field label="Remarks" id="ei-r"><input id="ei-r" value={f.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
+      {near.length > 0 && !matched && <div className="callout"><span>Did you mean {near[0]}? <button type="button" className="linkbtn" onClick={() => set('customer', near[0])}>Use {near[0]}</button></span></div>}
+      {tooLow && <div className="callout bad"><span>{money(inv.paid)} has already been received, so the amount after discount cannot be below that. If a payment was wrong, reverse it first.</span></div>}
+      {needName && <div className="callout bad"><span>{money(left)} will still be owed, so the customer's name is needed to follow it up.</span></div>}
+      {!tooLow && !needName && amount > 0 && <div className="muted small">After this change the invoice will owe {money(Math.max(left, 0))}.{left > 0.005 && inv.type !== 'Credit' ? ' It will become a Credit sale.' : ''}</div>}
+      <Field label="Why is this being changed? (kept in the activity log)" id="ei-w"><input id="ei-w" value={f.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: wrong amount typed" /></Field>
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn" onClick={onDone}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={!ok}>Save changes</button>
+      </div>
+    </form>
+  )
+}
+
 export function InvoicePanel({ s, id, onClose }) {
   const res = useResult()
   const inv = invoicesView(s).find((i) => i.id === id)
@@ -132,6 +174,7 @@ export function InvoicePanel({ s, id, onClose }) {
   const [f, setF] = useState({ amount: '', date: today, mode: 'Cash', method: 'Transfer' })
   const first = useRef(null)
   const [cancelling, setCancelling] = useState(false)
+  const [editing, setEditing] = useState(false)
   useEffect(() => {
     first.current?.focus()
     const k = (e) => { if (e.key === 'Escape') onClose() }
@@ -200,8 +243,10 @@ export function InvoicePanel({ s, id, onClose }) {
               <button type="submit" className="btn primary" disabled={!(amt > 0) || tooMuch}>Save payment</button>
             </div>
           </form>
-        ) : <div className="callout" style={{ marginTop: 16 }}><span>This invoice is settled, so it is locked. Amounts and discounts on a paid invoice cannot be changed. If it was entered by mistake, cancel the sale below.</span></div>}
-        {s.user?.role === 'owner' && <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+        ) : <div className="callout" style={{ marginTop: 16 }}><span>This invoice is settled. An owner can still correct it with "Edit this invoice", or cancel the sale below if it was entered by mistake.</span></div>}
+        {s.user?.role === 'owner' && editing && <EditInvoice s={s} inv={inv} onDone={() => setEditing(false)} />}
+        {s.user?.role === 'owner' && <div className="row" style={{ justifyContent: 'flex-end', gap: 18, marginTop: 16, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          {!editing && <button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit this invoice</button>}
           <button type="button" className="linkbtn" onClick={() => setCancelling(true)}>Cancel this sale (entered by mistake)</button>
         </div>}
         {cancelling && <ReasonDialog title={`Cancel invoice ${inv.no}?`} confirmLabel="Cancel the sale"

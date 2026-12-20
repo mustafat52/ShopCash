@@ -312,3 +312,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .dash-hero { justify-content: space-between; }
 .att .btn { white-space: nowrap; flex: none; }
 .chip.static { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; cursor: default; background: var(--info-bg); border-color: var(--line); font-size: 13px; }
+
+/* Supplier page */
+.stack-tbl tfoot td { border-top: 2px solid var(--line); background: var(--bg, #f6f7f6); }
+@media (max-width: 640px) { .stack-tbl tfoot { display: none; } }

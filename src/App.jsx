@@ -18,6 +18,7 @@ import Actions from './screens/Actions'
 import Planning from './screens/Planning'
 import Customers from './screens/Customers'
 import Activity from './screens/Activity'
+import Supplier from './screens/Supplier'
 import { usePwa, OfflineBar, InstallHint } from './pwa'
 import PageGuide from './guides'
 
@@ -28,7 +29,7 @@ const GROUPS = [
   { title: 'Review', items: [['reports', 'Reports'], ['planning', 'Planning']] },
   { title: 'Settings', items: [['setup', 'Setup'], ['activity', 'Activity log']] },
 ]
-const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, loans: Loans, reports: Reports, planning: Planning, setup: Setup, customers: Customers, activity: Activity }
+const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, loans: Loans, reports: Reports, planning: Planning, setup: Setup, customers: Customers, activity: Activity, supplier: Supplier }
 
 const useWide = () => {
   const [w, setW] = useState(() => window.innerWidth > 760)
@@ -77,7 +78,10 @@ function NotConnected() {
 export default function App() {
   const s = useStore()
   const wide = useWide()
-  const [route, go] = useRoute()
+  const [fullRoute, go] = useRoute()
+  const [route, ...restRoute] = fullRoute.split('/')
+  const routeParam = restRoute.join('/')
+  const navKey = route === 'supplier' ? 'purchases' : route
   const [preview, setPreview] = useState(false)
   const pwa = usePwa()
   if (!LIVE) return <NotConnected />
@@ -117,7 +121,7 @@ export default function App() {
           {GROUPS.map((g) => (
             <div className="navgroup" key={g.title || 'top'}>
               {g.title && <div className="navhead">{g.title}</div>}
-              {g.items.map(([k, l]) => <a key={k} href={'#/' + k} aria-current={route === k || (k === 'dashboard' && !SCREENS[route]) ? 'page' : undefined} className={route === k || (k === 'dashboard' && !SCREENS[route]) ? 'on' : ''}>{l}</a>)}
+              {g.items.map(([k, l]) => <a key={k} href={'#/' + k} aria-current={navKey === k || (k === 'dashboard' && !SCREENS[route]) ? 'page' : undefined} className={navKey === k || (k === 'dashboard' && !SCREENS[route]) ? 'on' : ''}>{l}</a>)}
             </div>
           ))}
         </nav>
@@ -127,7 +131,7 @@ export default function App() {
           {logout}
         </div>
       </aside>
-      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><PageGuide key={SCREENS[route] ? route : 'dashboard'} id={SCREENS[route] ? route : 'dashboard'} /><Screen s={s} go={go} /></main>
+      <main className="main"><OfflineBar online={pwa.online && !s.stale} /><PageGuide key={SCREENS[route] ? route : 'dashboard'} id={SCREENS[route] ? route : 'dashboard'} /><Screen s={s} go={go} param={routeParam} /></main>
     </div>
   )
 }

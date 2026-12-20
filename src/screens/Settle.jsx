@@ -5,10 +5,10 @@ import { exactName, similarNames, normName } from '../lib/names'
 
 /** Money in or out against a person's open invoices or bills. The owner picks the person (or types a number), sees everything
  *  that is owed, and chooses which items this payment settles. kind: 'customer' | 'supplier'. */
-export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, note, history = true }) {
+export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, note, history = true, lockParty = false, initialParty = '', profileHref, onPickParty }) {
   const cust = kind === 'customer'
   const word = cust ? 'invoice' : 'bill'
-  const [f, setF] = useState({ party: '', no: '', date: todayStr(), amount: '' })
+  const [f, setF] = useState({ party: initialParty, no: '', date: todayStr(), amount: '' })
   const [lines, setLines] = useState(null)               // null = follow "oldest first" automatically
   const open = useMemo(() => items.filter((i) => i.balance > 0.005).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.id - b.id)), [items])
   const party = exactName(f.party, names) || ''
@@ -69,20 +69,22 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
     if (!ready) return
     const sent = mine.map((i) => ({ id: i.id, amount: parseFloat(alloc[i.id]) || 0 })).filter((x) => x.amount > 0)
     const ok = await onSave({ date: f.date, party, lines: sent, amount: amt, count: sent.length })
-    if (ok) { setF({ ...f, party: '', no: '', amount: '' }); setLines(null) }
+    if (ok) { setF({ ...f, party: lockParty ? f.party : '', no: '', amount: '' }); setLines(null) }
   }
 
   return (
     <form className="stack" onSubmit={submit}>
       <div className="fgrid">
-        <Field label={cust ? 'Customer name' : 'Supplier name'} id="st-p">
-          <input id="st-p" list="st-names" autoComplete="off" placeholder="Type or pick a name" value={f.party} onChange={(e) => pickParty(e.target.value)} />
+        {!lockParty && <Field label={cust ? 'Customer name' : 'Supplier name'} id="st-p">
+          <input id="st-p" list="st-names" autoComplete="off" placeholder="Type or pick a name" value={f.party}
+            onChange={(e) => { const v = e.target.value, hit = exactName(v, names); pickParty(v); if (onPickParty && hit && Math.abs(v.length - f.party.length) > 1) onPickParty(hit) }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && onPickParty && exactName(f.party, names)) { e.preventDefault(); onPickParty(exactName(f.party, names)) } }} />
           <datalist id="st-names">{names.map((n) => { const o = round2(open.filter((i) => normName(i.party) === normName(n)).reduce((a, i) => a + i.balance, 0)); return <option key={n} value={n}>{o > 0 ? `${cust ? 'owes' : 'we owe'} ${money(o)}` : 'nothing pending'}</option> })}</datalist>
-        </Field>
-        <Field label={`Or ${word} no.`} id="st-n">
+        </Field>}
+        {!lockParty && <Field label={`Or ${word} no.`} id="st-n">
           <input id="st-n" list="st-nos" autoComplete="off" placeholder={`Type a ${word} number`} value={f.no} onChange={(e) => pickNo(e.target.value)} />
           <datalist id="st-nos">{open.map((i) => <option key={i.id} value={i.no}>{`${i.party}, ${cust ? 'owes' : 'we owe'} ${money(i.balance)}, due ${shortDate(i.due)}`}</option>)}</datalist>
-        </Field>
+        </Field>}
         <Field label="Date" id="st-d"><input id="st-d" type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
         {children}
       </div>
@@ -98,6 +100,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
             <div><span className="muted small">{cust ? 'Customer' : 'Supplier'}</span><b>{party}</b></div>
             <div><span className="muted small">Open {word}s</span><b>{mine.length}</b></div>
             <div><span className="muted small">{cust ? 'Total owed to us' : 'Total we owe'}</span><b className={owes > 0 ? 'warnc' : ''}>{money(owes)}</b></div>
+            {profileHref && !lockParty && <a className="btn sm" href={profileHref(party)}>Open {party}'s full page</a>}
             {extra}
           </div>
           {mine.length === 0 ? <div className="callout good"><span>{party} has nothing pending. {cust ? 'Nothing is owed.' : 'Everything is paid.'}</span></div> : (

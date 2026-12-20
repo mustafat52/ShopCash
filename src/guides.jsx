@@ -52,6 +52,11 @@ export const GUIDES = {
     steps: ['Pick the dates at the top right. They apply to Summary and Period breakdown.', 'Summary and P&L: sales, purchases, expenses and the net result.', 'Period breakdown: where cash and bank money came from and went.', 'Ageing: what customers and suppliers owe, by how late it is. Pick an age to list the invoices.', 'Financial position: assets against liabilities today.'],
     note: 'Use "Print this report" on the Summary tab for a paper copy.',
   },
+  supplier: {
+    what: 'Everything about one supplier: what we owe him bill by bill, when the next payment is due, and every payment made.',
+    steps: ['The boxes at the top show the total due, what is overdue and the next payment date.', '"Pay ... bill by bill": enter the amount and it fills the oldest bill first, or type an amount against any bill. Choose where the money comes from, including an owner\'s carried cash.', 'Click a bill number to open that bill, give a discount or cancel it.', '"Payments made" shows which bills each payment settled. The full statement is at the bottom.'],
+    note: 'To open a supplier from Pay a supplier, pick his name from the list or press the "Open full page" button.',
+  },
   customers: {
     what: 'Who owes the shop money and how late it is, by invoice number or by customer. It works even when a sale has no customer name.',
     steps: ['Type an invoice number in the box at the top. Everything about that invoice appears, and "Open invoice" shows its payments, lets you take a payment and print it.', 'By invoice (the default) lists each open invoice, the most overdue first, with how many days late it is.', 'By customer groups the invoices of each named customer and gives a statement. Sales without a name are grouped as "Walk-in (no name)".', 'Every invoice and statement has a reminder message you can copy or send on WhatsApp. Check it before sending.'],
