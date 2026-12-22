@@ -4,8 +4,9 @@ import { invoicesView, billsView, custodyBreakdown, nameOf } from '../lib/calc'
 import { Card, Tile, StatusPill } from '../components'
 import { money, shortDate, showDate } from '../lib/dates'
 import { InstallHint } from '../pwa'
+import DailyReport from './DailyReport'
 
-const TABS = [['home', 'Home'], ['cash', 'Cash'], ['owed', 'Owed'], ['sales', 'Sales']]
+const TABS = [['home', 'Home'], ['cash', 'Cash'], ['owed', 'Owed'], ['sales', 'Sales'], ['report', 'Report']]
 
 export default function Phone({ s, pwa }) {
   const [tab, setTab] = useState('home')
@@ -32,6 +33,7 @@ export default function Phone({ s, pwa }) {
           <Card title="We owe suppliers"><div className="muted small">Total {money(D.owed.payable)}</div>{bills.map((b) => <div key={b.id} className="list-row"><span>{b.supplier}<br /><span className="muted small">Bill {b.no}, due {shortDate(b.due)}</span></span><span style={{ textAlign: 'right' }}><b className="num">{money(b.balance)}</b><br /><StatusPill status={b.status} /></span></div>)}</Card>
         </>}
         {tab === 'sales' && <Card title="Recent sales"><div className="muted small">Today {money(D.today.total)}, this month {money(D.month)}</div>{recent.map((i) => <div key={i.id} className="list-row"><span>{i.customer}<br /><span className="muted small">{shortDate(i.date)}, {i.type}</span></span><b className="num">{money(i.amount)}</b></div>)}</Card>}
+        {tab === 'report' && <DailyReport s={s} compact />}
       </div>
       <nav className="ph-tabs" aria-label="Sections">{TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</nav>
     </>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { invoicesView, billsView, balance, nameOf } from '../lib/calc'
 import { todayStr, addDays, monthStart, money, round2, shortDate, showDate } from '../lib/dates'
-import { Card, Tile, Empty, StatusPill } from '../components'
+import { Card, Tabs, Empty, StatusPill } from '../components'
 import { isUnnamed } from '../lib/export'
 
 const sum = (a, f) => round2(a.reduce((x, y) => x + f(y), 0))
@@ -12,9 +12,10 @@ const METHODS = ['Cash', 'Card (POS)', 'Bank transfer', 'Cheque']
 const catOf = (m) => (m.category || (/charge|fee/i.test(m.note || '') ? 'Bank charges' : 'Other'))
 
 /** Everything about one day on one page, with the week and month to date and where all the money is right now. */
-export default function DailyReport({ s }) {
+export default function DailyReport({ s, compact = false }) {
   const today = todayStr()
   const [date, setDate] = useState(today)
+  const [tab, setTab] = useState('overview')
   const d = date > today ? today : date
   const wk = weekStart(d), mo = monthStart(d)
   const periods = [['Day', d, d], ['Week to date', wk, d], ['Month to date', mo, d]]
@@ -72,123 +73,146 @@ export default function DailyReport({ s }) {
   const allMoney = round2(acct.reduce((a, [, v]) => a + v, 0))
   const fromName = (k) => ({ till: 'Shop till', bank: 'Bank', ownerA: 'Yusuf', ownerB: 'Hunaid' }[k] || nameOf(k))
 
+  const Sup = ({ name }) => (compact ? <>{name}</> : <a className="linkbtn invno" href={'#/supplier/' + encodeURIComponent(name)}>{name}</a>)
+  const Box = ({ children }) => <div className="tw dr-scroll">{children}</div>
+  const totalOwedBy = sum(owedBy, (r) => r.owed), totalWeOwe = sum(weOwe, (r) => r.owed)
+  const K = ({ label, value, sub, tone }) => <div className="dr-k"><span className="dr-kl">{label}</span><b className={`dr-kv ${tone || ''}`}>{value}</b>{sub && <span className="dr-ks">{sub}</span>}</div>
+
+  const Overview = (
+    <>
+      <div className="dr-tiles">
+        <K label="Sales" value={money(glance[0].sales)} sub={`${daySales.length} invoice${daySales.length === 1 ? '' : 's'}`} />
+        <K label="Money received" value={money(received)} sub={`${dayReceipts.length} receipt${dayReceipts.length === 1 ? '' : 's'}`} />
+        <K label="Paid to suppliers" value={money(glance[0].paid)} sub={`${dayPays.length} payment${dayPays.length === 1 ? '' : 's'}`} />
+        <K label="Expenses" value={money(glance[0].spent)} sub={`${dayExp.length} entr${dayExp.length === 1 ? 'y' : 'ies'}`} />
+      </div>
+      <div className="dr-two">
+        <Card title="Day, week and month" right={`Week from Mon ${shortDate(wk)}`}>
+          <table className="dr-tbl">
+            <thead><tr><th></th>{glance.map((g) => <th key={g.label} className="num">{g.label.replace(' to date', '')}</th>)}</tr></thead>
+            <tbody>
+              {[['Sales (after discounts)', 'sales'], ['Money received', 'received'], ['Purchases (bills)', 'purchases'], ['Paid to suppliers', 'paid'], ['Expenses', 'spent']].map(([l, k]) => (
+                <tr key={k}><td>{l}</td>{glance.map((g) => <td key={g.label} className="num">{money(g[k])}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+        <Card title="Where the money is, right now" right={`Total ${money(allMoney)}`}>
+          <table className="dr-tbl">
+            <tbody>{acct.map(([l, v]) => <tr key={l}><td>{l}</td><td className="num"><b>{money(v)}</b></td></tr>)}</tbody>
+            <tfoot><tr><td><b>All together</b></td><td className="num"><b>{money(allMoney)}</b></td></tr></tfoot>
+          </table>
+          <div className="muted small" style={{ marginTop: 6 }}>As of now, whatever date is chosen.</div>
+        </Card>
+      </div>
+    </>
+  )
+
+  const SalesTab = (
+    <div className="dr-two">
+      <Card title={`Sales on ${shortDate(d)}`} right={daySales.length ? `${daySales.length} invoice${daySales.length === 1 ? '' : 's'}` : ''}>
+        {daySales.length ? (
+          <Box><table className="dr-tbl">
+            <thead><tr><th>No.</th><th>Customer</th><th className="hide-sm">Type</th><th className="num">Amount</th><th className="num hide-sm">Disc.</th><th className="num">Owed</th></tr></thead>
+            <tbody>{daySales.map((i) => (
+              <tr key={i.id}><td>{i.no}</td><td>{i.customer}</td><td className="hide-sm">{i.type}</td>
+                <td className="num">{money(i.amount)}</td><td className="num hide-sm">{i.discount ? money(i.discount) : ''}</td>
+                <td className="num">{i.balance > 0.005 ? <b className="warnc">{money(i.balance)}</b> : <span className="ok">Paid</span>}</td></tr>))}</tbody>
+            <tfoot><tr><td colSpan={2}><b>Total</b></td><td className="hide-sm"></td><td className="num"><b>{money(sum(daySales, (i) => i.amount))}</b></td><td className="num hide-sm">{money(sum(daySales, (i) => i.discount || 0))}</td><td className="num">{money(sum(daySales, (i) => Math.max(i.balance, 0)))}</td></tr></tfoot>
+          </table></Box>
+        ) : <Empty>No sales were recorded on this day.</Empty>}
+      </Card>
+      <Card title={`Money received on ${shortDate(d)}`} right={money(received)}>
+        <table className="dr-tbl">
+          <thead><tr><th>Method</th><th className="num">Receipts</th><th className="num">Amount</th></tr></thead>
+          <tbody>{byMethod.map((r) => <tr key={r.k}><td>{r.k}{r.k === 'Cash' ? <span className="muted small"> (till)</span> : ''}</td><td className="num">{r.n}</td><td className="num">{money(r.v)}</td></tr>)}</tbody>
+          <tfoot><tr><td><b>Total</b></td><td className="num">{dayReceipts.length}</td><td className="num"><b>{money(received)}</b></td></tr></tfoot>
+        </table>
+        {dayReceipts.length > 0 && <details className="history"><summary>Show each receipt</summary>
+          <Box><table className="dr-tbl"><tbody>{dayReceipts.map((m) => <tr key={m.id}><td>{m.note}<div className="muted small">{methodOf(m)}</div></td><td className="num">{money(m.amount)}</td></tr>)}</tbody></table></Box></details>}
+        <div className="muted small" style={{ marginTop: 6 }}>Includes collections that day on older credit invoices.</div>
+      </Card>
+    </div>
+  )
+
+  const CustomersTab = (
+    <Card title="What customers owe us, as of now" right={owedBy.length ? money(totalOwedBy) : ''}>
+      {owedBy.length ? (
+        <Box><table className="dr-tbl">
+          <thead><tr><th>Customer</th><th className="num hide-sm">Invoices</th><th className="num">Owes</th><th className="num">Overdue</th><th className="hide-sm">Earliest due</th></tr></thead>
+          <tbody>{owedBy.map((r) => <tr key={r.name}><td>{r.name}</td><td className="num hide-sm">{r.n}</td><td className="num"><b>{money(r.owed)}</b></td><td className={`num ${r.over ? 'bad' : ''}`}>{r.over ? money(r.over) : ''}</td><td className="hide-sm">{shortDate(r.next)}</td></tr>)}</tbody>
+          <tfoot><tr><td><b>Total</b></td><td className="num hide-sm">{sum(owedBy, (r) => r.n)}</td><td className="num"><b>{money(totalOwedBy)}</b></td><td className="num">{money(sum(owedBy, (r) => r.over))}</td><td className="hide-sm"></td></tr></tfoot>
+        </table></Box>
+      ) : <Empty>No customer owes anything right now.</Empty>}
+    </Card>
+  )
+
+  const SuppliersTab = (
+    <div className="dr-two">
+      <Card title="What we owe suppliers, as of now" right={weOwe.length ? money(totalWeOwe) : ''}>
+        {weOwe.length ? (
+          <Box><table className="dr-tbl">
+            <thead><tr><th>Supplier</th><th className="num">We owe</th><th className="num">Overdue</th><th className="hide-sm">Next due</th></tr></thead>
+            <tbody>{weOwe.map((r) => <tr key={r.name}><td><Sup name={r.name} /></td><td className="num"><b>{money(r.owed)}</b></td><td className={`num ${r.over ? 'bad' : ''}`}>{r.over ? money(r.over) : ''}</td><td className="hide-sm">{shortDate(r.next)}</td></tr>)}</tbody>
+            <tfoot><tr><td><b>Total</b></td><td className="num"><b>{money(totalWeOwe)}</b></td><td className="num">{money(sum(weOwe, (r) => r.over))}</td><td className="hide-sm"></td></tr></tfoot>
+          </table></Box>
+        ) : <Empty>We do not owe any supplier right now.</Empty>}
+      </Card>
+      <Card title={`Purchases on ${shortDate(d)}`} right={dayBills.length ? money(sum(dayBills, (b) => b.amount)) : ''}>
+        {dayBills.length ? (
+          <Box><table className="dr-tbl">
+            <thead><tr><th>Bill</th><th>Supplier</th><th className="num">Amount</th><th className="num">Balance</th></tr></thead>
+            <tbody>{dayBills.map((b) => <tr key={b.id}><td>{b.no}</td><td><Sup name={b.supplier} /></td><td className="num">{money(b.amount)}</td><td className="num">{money(b.balance)}</td></tr>)}</tbody>
+          </table></Box>
+        ) : <Empty>No supplier bills were entered on this day.</Empty>}
+        <h3 className="dr-h3">Paid to suppliers that day</h3>
+        {dayPays.length ? (
+          <Box><table className="dr-tbl">
+            <tbody>{dayPays.map((m) => <tr key={m.id}><td>{m.note}<div className="muted small">{fromName(m.from)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</div></td><td className="num">{money(m.amount)}</td></tr>)}</tbody>
+            <tfoot><tr><td><b>Total</b></td><td className="num"><b>{money(sum(dayPays, (m) => m.amount))}</b></td></tr></tfoot>
+          </table></Box>
+        ) : <div className="muted small">No payments to suppliers on this day.</div>}
+      </Card>
+    </div>
+  )
+
+  const ExpensesTab = (
+    <div className="dr-two">
+      <Card title="Expenses by type" right="Day, week and month">
+        {cats.length ? (
+          <table className="dr-tbl">
+            <thead><tr><th>Type</th>{periods.map(([l]) => <th key={l} className="num">{l.replace(' to date', '')}</th>)}</tr></thead>
+            <tbody>{cats.map((c) => <tr key={c}><td>{c}</td>{catRow(c).map((v, k) => <td key={k} className="num">{v ? money(v) : ''}</td>)}</tr>)}</tbody>
+            <tfoot><tr><td><b>Total</b></td>{glance.map((g) => <td key={g.label} className="num"><b>{money(g.spent)}</b></td>)}</tr></tfoot>
+          </table>
+        ) : <Empty>No expenses this month up to this date.</Empty>}
+      </Card>
+      <Card title={`Expenses on ${shortDate(d)}`} right={dayExp.length ? money(glance[0].spent) : ''}>
+        {dayExp.length ? (
+          <Box><table className="dr-tbl">
+            <tbody>{dayExp.map((m) => <tr key={m.id}><td>{m.note}<div className="muted small">{catOf(m)}, from {fromName(m.from)}</div></td><td className="num">{money(m.amount)}</td></tr>)}</tbody>
+          </table></Box>
+        ) : <Empty>No expenses on this day.</Empty>}
+      </Card>
+    </div>
+  )
+
   return (
     <>
       <div className="topbar">
         <div><h1>Daily report</h1><div className="muted">{showDate(d)}{d === today ? ' (today)' : ''}</div></div>
         <div className="row dr-nav">
-          <button type="button" className="btn sm" onClick={() => setDate(addDays(d, -1))} aria-label="Previous day">‹ Previous</button>
+          <button type="button" className="btn sm" onClick={() => setDate(addDays(d, -1))} aria-label="Previous day">‹</button>
           <input type="date" aria-label="Report date" value={d} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ width: 150 }} />
-          <button type="button" className="btn sm" onClick={() => setDate(addDays(d, 1))} disabled={d >= today} aria-label="Next day">Next ›</button>
+          <button type="button" className="btn sm" onClick={() => setDate(addDays(d, 1))} disabled={d >= today} aria-label="Next day">›</button>
           {d !== today && <button type="button" className="btn sm" onClick={() => setDate(today)}>Today</button>}
-          <button type="button" className="btn sm" onClick={() => window.print()}>Print</button>
+          {!compact && <button type="button" className="btn sm" onClick={() => window.print()}>Print</button>}
         </div>
       </div>
-
-      <div className="tiles">
-        <Tile label="Sales" value={money(glance[0].sales)} sub={`${daySales.length} invoice${daySales.length === 1 ? '' : 's'} after discounts`} />
-        <Tile label="Money received" value={money(received)} sub={`${dayReceipts.length} receipt${dayReceipts.length === 1 ? '' : 's'}, all methods`} />
-        <Tile label="Paid to suppliers" value={money(glance[0].paid)} sub={`${dayPays.length} payment${dayPays.length === 1 ? '' : 's'}`} />
-        <Tile label="Expenses" value={money(glance[0].spent)} sub={`${dayExp.length} entr${dayExp.length === 1 ? 'y' : 'ies'}`} />
-      </div>
-
-      <Card title="Day, week and month" right={`Week starts Monday ${shortDate(wk)}; month starts ${shortDate(mo)}`}>
-        <div className="tw"><table className="stack-tbl">
-          <thead><tr><th></th>{glance.map((g) => <th key={g.label} className="num">{g.label}</th>)}</tr></thead>
-          <tbody>
-            {[['Sales (after discounts)', 'sales'], ['Money received', 'received'], ['Purchases (bills)', 'purchases'], ['Paid to suppliers', 'paid'], ['Expenses', 'spent']].map(([l, k]) => (
-              <tr key={k}><td>{l}</td>{glance.map((g) => <td key={g.label} className="num" data-label={g.label}>{money(g[k])}</td>)}</tr>
-            ))}
-          </tbody>
-        </table></div>
-      </Card>
-
-      <Card title={`Sales on ${shortDate(d)}`} right={daySales.length ? `${daySales.length} invoice${daySales.length === 1 ? '' : 's'}` : ''}>
-        {daySales.length ? (
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>Invoice</th><th>Customer</th><th>Type</th><th className="num">Amount</th><th className="num">Discount</th><th className="num">Received</th><th className="num">Still owed</th><th>Status</th></tr></thead>
-            <tbody>{daySales.map((i) => (
-              <tr key={i.id}><td data-label="Invoice">{i.no}</td><td data-label="Customer">{i.customer}</td><td data-label="Type">{i.type}</td>
-                <td className="num" data-label="Amount">{money(i.amount)}</td><td className="num" data-label="Discount">{i.discount ? money(i.discount) : ''}</td>
-                <td className="num" data-label="Received">{money(i.paid)}</td><td className="num" data-label="Still owed">{i.balance > 0.005 ? <b className="warnc">{money(i.balance)}</b> : ''}</td>
-                <td data-label="Status"><StatusPill status={i.status} /></td></tr>))}</tbody>
-            <tfoot><tr><td colSpan={3}><b>Total</b></td><td className="num">{money(sum(daySales, (i) => i.amount))}</td><td className="num">{money(sum(daySales, (i) => i.discount || 0))}</td><td className="num">{money(sum(daySales, (i) => i.paid))}</td><td className="num"><b>{money(sum(daySales, (i) => Math.max(i.balance, 0)))}</b></td><td></td></tr></tfoot>
-          </table></div>
-        ) : <Empty>No sales were recorded on this day.</Empty>}
-      </Card>
-
-      <Card title={`Money received on ${shortDate(d)}`} right={money(received)}>
-        <div className="tw"><table className="stack-tbl">
-          <thead><tr><th>Method</th><th className="num">Receipts</th><th className="num">Amount</th></tr></thead>
-          <tbody>{byMethod.map((r) => <tr key={r.k}><td data-label="Method">{r.k}{r.k === 'Cash' ? <span className="muted small"> (into the shop till)</span> : ''}</td><td className="num" data-label="Receipts">{r.n}</td><td className="num" data-label="Amount">{money(r.v)}</td></tr>)}</tbody>
-          <tfoot><tr><td><b>Total received</b></td><td className="num">{dayReceipts.length}</td><td className="num"><b>{money(received)}</b></td></tr></tfoot>
-        </table></div>
-        {dayReceipts.length > 0 && <details className="history"><summary>Show each receipt</summary>
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>What</th><th>Method</th><th>Entered by</th><th className="num">Amount</th></tr></thead>
-            <tbody>{dayReceipts.map((m) => <tr key={m.id}><td data-label="What">{m.note}</td><td data-label="Method">{methodOf(m)}</td><td data-label="Entered by" className="muted">{m.by}</td><td className="num" data-label="Amount">{money(m.amount)}</td></tr>)}</tbody>
-          </table></div></details>}
-        <div className="muted small" style={{ marginTop: 8 }}>This includes money collected that day on older credit invoices, not only that day's sales.</div>
-      </Card>
-
-      <Card title="What customers owe us, as of now" right={owedBy.length ? money(sum(owedBy, (r) => r.owed)) : ''}>
-        {owedBy.length ? (
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>Customer</th><th className="num">Open invoices</th><th className="num">Owes</th><th className="num">Overdue</th><th>Earliest due</th></tr></thead>
-            <tbody>{owedBy.map((r) => <tr key={r.name}><td data-label="Customer">{r.name}</td><td className="num" data-label="Open invoices">{r.n}</td><td className="num" data-label="Owes"><b>{money(r.owed)}</b></td><td className={`num ${r.over ? 'bad' : ''}`} data-label="Overdue">{r.over ? money(r.over) : ''}</td><td data-label="Earliest due">{shortDate(r.next)}</td></tr>)}</tbody>
-            <tfoot><tr><td><b>Total</b></td><td className="num">{sum(owedBy, (r) => r.n)}</td><td className="num"><b>{money(sum(owedBy, (r) => r.owed))}</b></td><td className="num">{money(sum(owedBy, (r) => r.over))}</td><td></td></tr></tfoot>
-          </table></div>
-        ) : <Empty>No customer owes anything right now.</Empty>}
-      </Card>
-
-      <Card title={`Purchases on ${shortDate(d)}`} right={dayBills.length ? money(sum(dayBills, (b) => b.amount)) : ''}>
-        {dayBills.length ? (
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>Bill</th><th>Supplier</th><th>Their inv.</th><th>Due</th><th className="num">Amount</th><th className="num">Paid so far</th><th className="num">Balance</th></tr></thead>
-            <tbody>{dayBills.map((b) => <tr key={b.id}><td data-label="Bill">{b.no}</td><td data-label="Supplier"><a className="linkbtn" href={'#/supplier/' + encodeURIComponent(b.supplier)}>{b.supplier}</a></td><td data-label="Their inv.">{b.supplierInv}</td><td data-label="Due">{shortDate(b.due)}</td><td className="num" data-label="Amount">{money(b.amount)}</td><td className="num" data-label="Paid so far">{money(b.paid)}</td><td className="num" data-label="Balance">{money(b.balance)}</td></tr>)}</tbody>
-          </table></div>
-        ) : <Empty>No supplier bills were entered on this day.</Empty>}
-        {dayPays.length > 0 && <>
-          <h3 style={{ fontSize: 14, margin: '16px 0 6px' }}>Paid to suppliers on this day</h3>
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>What</th><th>Paid from</th><th className="num">Amount</th></tr></thead>
-            <tbody>{dayPays.map((m) => <tr key={m.id}><td data-label="What">{m.note}</td><td data-label="Paid from">{fromName(m.from)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td className="num" data-label="Amount">{money(m.amount)}</td></tr>)}</tbody>
-            <tfoot><tr><td colSpan={2}><b>Total</b></td><td className="num"><b>{money(sum(dayPays, (m) => m.amount))}</b></td></tr></tfoot>
-          </table></div></>}
-      </Card>
-
-      <Card title="What we owe suppliers, as of now" right={weOwe.length ? money(sum(weOwe, (r) => r.owed)) : ''}>
-        {weOwe.length ? (
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>Supplier</th><th className="num">Open bills</th><th className="num">We owe</th><th className="num">Overdue</th><th>Next due</th></tr></thead>
-            <tbody>{weOwe.map((r) => <tr key={r.name}><td data-label="Supplier"><a className="linkbtn invno" href={'#/supplier/' + encodeURIComponent(r.name)}>{r.name}</a></td><td className="num" data-label="Open bills">{r.n}</td><td className="num" data-label="We owe"><b>{money(r.owed)}</b></td><td className={`num ${r.over ? 'bad' : ''}`} data-label="Overdue">{r.over ? money(r.over) : ''}</td><td data-label="Next due">{shortDate(r.next)}</td></tr>)}</tbody>
-            <tfoot><tr><td><b>Total</b></td><td className="num">{sum(weOwe, (r) => r.n)}</td><td className="num"><b>{money(sum(weOwe, (r) => r.owed))}</b></td><td className="num">{money(sum(weOwe, (r) => r.over))}</td><td></td></tr></tfoot>
-          </table></div>
-        ) : <Empty>We do not owe any supplier right now.</Empty>}
-      </Card>
-
-      <Card title="Expenses" right={`${shortDate(d)}, this week and this month`}>
-        {cats.length ? (
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>Type</th>{periods.map(([l]) => <th key={l} className="num">{l}</th>)}</tr></thead>
-            <tbody>{cats.map((c) => <tr key={c}><td>{c}</td>{catRow(c).map((v, k) => <td key={k} className="num" data-label={periods[k][0]}>{v ? money(v) : ''}</td>)}</tr>)}</tbody>
-            <tfoot><tr><td><b>Total</b></td>{glance.map((g) => <td key={g.label} className="num"><b>{money(g.spent)}</b></td>)}</tr></tfoot>
-          </table></div>
-        ) : <Empty>No expenses this month up to this date.</Empty>}
-        {dayExp.length > 0 && <>
-          <h3 style={{ fontSize: 14, margin: '16px 0 6px' }}>Expenses on {shortDate(d)}</h3>
-          <div className="tw"><table className="stack-tbl">
-            <thead><tr><th>What</th><th>Type</th><th>Paid from</th><th className="num">Amount</th></tr></thead>
-            <tbody>{dayExp.map((m) => <tr key={m.id}><td data-label="What">{m.note}</td><td data-label="Type">{catOf(m)}</td><td data-label="Paid from">{fromName(m.from)}</td><td className="num" data-label="Amount">{money(m.amount)}</td></tr>)}</tbody>
-          </table></div></>}
-      </Card>
-
-      <Card title="Where the money is, right now" right={`All together ${money(allMoney)}`}>
-        <div className="tiles">
-          {acct.map(([l, v]) => <Tile key={l} small label={l} value={money(v)} />)}
-        </div>
-        <div className="muted small" style={{ marginTop: 8 }}>These are today's balances. They do not change with the date chosen above.</div>
-      </Card>
+      <div className="dr-tabs"><Tabs value={tab} onChange={setTab} options={[
+        ['overview', 'Overview'], ['sales', `Sales (${daySales.length})`], ['customers', `Customers owe`], ['suppliers', 'Suppliers'], ['expenses', 'Expenses'],
+      ]} /></div>
+      {tab === 'overview' ? Overview : tab === 'sales' ? SalesTab : tab === 'customers' ? CustomersTab : tab === 'suppliers' ? SuppliersTab : ExpensesTab}
     </>
   )
 }
