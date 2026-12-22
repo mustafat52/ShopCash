@@ -316,3 +316,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* Supplier page */
 .stack-tbl tfoot td { border-top: 2px solid var(--line); background: var(--bg, #f6f7f6); }
 @media (max-width: 640px) { .stack-tbl tfoot { display: none; } }
+
+/* Daily report */
+.dr-nav { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media print { .dr-nav { display: none !important; } .tile { break-inside: avoid; } }

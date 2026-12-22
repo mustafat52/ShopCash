@@ -48,9 +48,9 @@ export const GUIDES = {
     steps: ['"Add a loan" records either monthly installments or one lump-sum repayment.', '"Repay or adjust" takes the payment from the bank or the till in one step.', 'The schedule shows which installments are paid and which are coming.'],
   },
   reports: {
-    what: 'The business seen from above, for any period you choose.',
-    steps: ['Pick the dates at the top right. They apply to Summary and Period breakdown.', 'Summary and P&L: sales, purchases, expenses and the net result.', 'Period breakdown: where cash and bank money came from and went.', 'Ageing: what customers and suppliers owe, by how late it is. Pick an age to list the invoices.', 'Financial position: assets against liabilities today.'],
-    note: 'Use "Print this report" on the Summary tab for a paper copy.',
+    what: 'One page for the whole day: sales, money received by method, what customers owe, purchases and what we owe suppliers, expenses, and where the money is now.',
+    steps: ['Use Previous, Next or the date box to look at any earlier day. Today is the default.', '"Day, week and month" compares the chosen day with the week (from Monday) and the month so far.', 'Customers and suppliers show what is owed as of now, with the overdue part in red. Click a supplier to open his page.', 'Press Print for a paper copy.'],
+    note: 'The balances at the bottom are always as of now, whatever date is chosen.',
   },
   supplier: {
     what: 'Everything about one supplier: what we owe him bill by bill, when the next payment is due, and every payment made.',

@@ -9,7 +9,7 @@ import Custody from './screens/Custody'
 import Bank from './screens/Bank'
 import DayClose from './screens/DayClose'
 import Loans from './screens/Loans'
-import Reports from './screens/Reports'
+import Reports from './screens/DailyReport'
 import Accountant from './screens/Accountant'
 import Phone from './screens/Phone'
 import Setup from './screens/Setup'
@@ -26,7 +26,7 @@ const GROUPS = [
   { title: '', items: [['dashboard', 'Dashboard'], ['actions', 'Action items']] },
   { title: 'Daily work', items: [['sales', 'Sales'], ['customers', 'Customers'], ['purchases', 'Purchases'], ['expenses', 'Expenses'], ['custody', 'Cash with owners'], ['dayclose', 'Close the day']] },
   { title: 'Money', items: [['bank', 'Bank'], ['daily', 'Daily cash flow'], ['loans', 'Loans']] },
-  { title: 'Review', items: [['reports', 'Reports'], ['planning', 'Planning']] },
+  { title: 'Review', items: [['reports', 'Daily report'], ['planning', 'Planning']] },
   { title: 'Settings', items: [['setup', 'Setup'], ['activity', 'Activity log']] },
 ]
 const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, loans: Loans, reports: Reports, planning: Planning, setup: Setup, customers: Customers, activity: Activity, supplier: Supplier }
