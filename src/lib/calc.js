@@ -492,7 +492,7 @@ const fmtDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { da
 export function unclosedDays(s) {
   const t = todayStr()
   if (s.acctView) return (s.acctView.unclosed || []).filter((d) => d < t && !s.closedDays[d])
-  const first = s.movements.reduce((m, x) => (x.date < m ? x.date : m), t)
+  const first = s.movements.reduce((m, x) => (x.kind !== 'import' && x.date < m ? x.date : m), t)   // payments loaded from the old Excel do not count as shop days
   const out = []
   for (let i = 14; i >= 1; i--) { const d = addDays(t, -i); if (d >= first && !s.closedDays[d]) out.push(d) }
   return out

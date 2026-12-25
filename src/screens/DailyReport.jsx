@@ -168,7 +168,7 @@ export default function DailyReport({ s, compact = false }) {
         <h3 className="dr-h3">Paid to suppliers that day</h3>
         {dayPays.length ? (
           <Box><table className="dr-tbl">
-            <tbody>{dayPays.map((m) => <tr key={m.id}><td>{m.note}<div className="muted small">{fromName(m.from)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</div></td><td className="num">{money(m.amount)}</td></tr>)}</tbody>
+            <tbody>{dayPays.map((m) => <tr key={m.id}><td>{m.note}<div className="muted small">{m.kind === 'import' ? 'Earlier payment (Excel)' : fromName(m.from)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</div></td><td className="num">{money(m.amount)}</td></tr>)}</tbody>
             <tfoot><tr><td><b>Total</b></td><td className="num"><b>{money(sum(dayPays, (m) => m.amount))}</b></td></tr></tfoot>
           </table></Box>
         ) : <div className="muted small">No payments to suppliers on this day.</div>}

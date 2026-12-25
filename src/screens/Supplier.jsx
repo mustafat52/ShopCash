@@ -44,12 +44,13 @@ export default function Supplier({ s, param, go }) {
   const terms = bills.length ? Math.round(bills.reduce((a, b) => a + (b.terms || 0), 0) / bills.length) : 0
   const billNo = Object.fromEntries(bills.map((b) => [b.id, b.no]))
   const fromName = (k) => ({ bank: 'Bank', till: 'Shop till', ownerA: 'Yusuf (carried cash)', ownerB: 'Hunaid (carried cash)' }[k] || nameOf(k))
+  const srcName = (m) => (m.kind === 'import' ? 'Earlier payment (from the Excel)' : fromName(m.from))
 
   // Statement: bills and payments in date order with a running balance of what we owe him.
   const ledger = [
     ...bills.map((b) => ({ d: b.date, k: 0, id: b.id, text: `Bill ${b.no}${b.supplierInv ? ` (their inv. ${b.supplierInv})` : ''}`, plus: b.amount })),
     ...bills.filter((b) => b.discount).map((b) => ({ d: b.discountDate || b.date, k: 1, id: b.id, text: `Discount on bill ${b.no}`, minus: b.discount })),
-    ...payments.map((m) => ({ d: m.date, k: 2, id: m.id, text: `Payment from ${fromName(m.from)}${m.method ? ` (${m.method})` : ''}, bill${m.mine.length > 1 ? 's' : ''} ${m.mine.map((a) => billNo[a.id]).join(', ')}`, minus: round2(m.mine.reduce((x, a) => x + a.amount, 0)) })),
+    ...payments.map((m) => ({ d: m.date, k: 2, id: m.id, text: `Payment from ${srcName(m)}${m.method ? ` (${m.method})` : ''}, bill${m.mine.length > 1 ? 's' : ''} ${m.mine.map((a) => billNo[a.id]).join(', ')}`, minus: round2(m.mine.reduce((x, a) => x + a.amount, 0)) })),
   ].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.k - b.k || a.id - b.id))
   let run = 0
   const rows = ledger.map((r) => { run = round2(run + (r.plus || 0) - (r.minus || 0)); return { ...r, run } })
@@ -112,7 +113,7 @@ export default function Supplier({ s, param, go }) {
             <tbody>{payments.map((m) => (
               <tr key={m.id}>
                 <td data-label="Date">{shortDate(m.date)}</td>
-                <td data-label="Paid from">{fromName(m.from)}</td>
+                <td data-label="Paid from">{srcName(m)}</td>
                 <td data-label="Method">{m.method || ''}</td>
                 <td data-label="Settled bills">{m.mine.map((a) => <div key={a.id}>Bill {billNo[a.id]}: {money(a.amount)}</div>)}</td>
                 <td data-label="Entered by" className="muted">{m.by}</td>
