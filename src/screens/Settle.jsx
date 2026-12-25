@@ -1,17 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
 import { Field, StatusPill } from '../components'
 import { exactName, similarNames, normName } from '../lib/names'
 
 /** Money in or out against a person's open invoices or bills. The owner picks the person (or types a number), sees everything
  *  that is owed, and chooses which items this payment settles. kind: 'customer' | 'supplier'. */
-export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, note, history = true, lockParty = false, initialParty = '', profileHref, onPickParty, blocked = false, blockedText = '', saveLabel = 'Save payment' }) {
+export function Settle({ s, kind, items, names, children, extra, onSave, limit, limitLabel, saving, note, history = true, lockParty = false, initialParty = '', profileHref, onPickParty, onParty, beforeAmount, blocked = false, blockedText = '', saveLabel = 'Save payment' }) {
   const cust = kind === 'customer'
   const word = cust ? 'invoice' : 'bill'
   const [f, setF] = useState({ party: initialParty, no: '', date: todayStr(), amount: '' })
   const [lines, setLines] = useState(null)               // null = follow "oldest first" automatically
   const open = useMemo(() => items.filter((i) => i.balance > 0.005).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.id - b.id)), [items])
   const party = exactName(f.party, names) || ''
+  useEffect(() => { if (onParty) onParty(party) }, [party])  // eslint-disable-line
   const mine = party ? open.filter((i) => normName(i.party) === normName(party)) : []
   const owes = round2(mine.reduce((a, i) => a + i.balance, 0))
   const typedNo = f.no.trim()
@@ -105,6 +106,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
           </div>
           {mine.length === 0 ? <div className="callout good"><span>{party} has nothing pending. {cust ? 'Nothing is owed.' : 'Everything is paid.'}</span></div> : (
             <>
+              {beforeAmount}
               <div className="fgrid">
                 <Field label={cust ? 'Amount received (AED)' : 'Amount paid (AED)'} id="st-a"><input id="st-a" inputMode="decimal" placeholder={`Up to ${money(owes)}`} value={f.amount} onChange={(e) => setAmount(e.target.value)} /></Field>
                 <div className="field"><label>&nbsp;</label><span className="row" style={{ gap: 8 }}>

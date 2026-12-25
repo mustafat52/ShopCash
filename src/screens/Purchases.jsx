@@ -58,6 +58,7 @@ export function PayBills({ s, supplier = '', title }) {
   const all = useMemo(() => billsView(s).map((b) => ({ ...b, party: b.supplier })), [s])
   const names = useMemo(() => uniqueNames(all.map((b) => b.supplier)), [all])
   const [m, setM] = useState({ from: 'till', method: 'Transfer' })
+  const [picked, setPicked] = useState(supplier)          // the supplier, once one has been chosen
   const pdc = m.from === 'pdc'
   const have = pdc ? undefined : balance(s, m.from)
   const fromName = { bank: 'The bank', till: 'The shop till' }[m.from]
@@ -65,22 +66,37 @@ export function PayBills({ s, supplier = '', title }) {
     const r = await actions.payBillsManual({ date, supplier: party, from: m.from, method: m.from === 'bank' ? m.method : null, lines })
     return res(r, `Payment of ${money(amount)} to ${party} recorded.`)
   }
+  // "Paid from" only appears once the supplier is known.
+  const paidFrom = (
+    <div className="fgrid" style={{ marginBottom: 12 }}>
+      <Field label="Paid from" id="pb-f">
+        <select id="pb-f" value={m.from} onChange={(e) => setM({ ...m, from: e.target.value })}>
+          <option value="till">Cash (shop till, available {money(balance(s, 'till'))})</option>
+          <option value="pdc">PDC (post-dated cheque)</option>
+          <option value="bank">Bank transfer (available {money(balance(s, 'bank'))})</option>
+        </select>
+      </Field>
+      {m.from === 'bank' && <Field label="Bank method" id="pb-x"><select id="pb-x" value={m.method} onChange={(e) => setM({ ...m, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
+    </div>
+  )
+  const right = picked ? (pdc ? 'One cheque for whole bills' : 'Choose which bills this payment settles') : 'Pick the supplier, see every bill, and choose which ones this payment settles'
   return (
-    <Card title={title || 'Pay a supplier'} right={supplier ? (pdc ? 'One cheque for whole bills' : 'Choose which bills this payment settles') : 'Pick the supplier, see every bill, and choose which ones this payment settles'}>
-      <div className="fgrid" style={{ marginBottom: 12 }}>
-        <Field label="Paid from" id="pb-f">
-          <select id="pb-f" value={m.from} onChange={(e) => setM({ ...m, from: e.target.value })}>
-            <option value="till">Cash (shop till, available {money(balance(s, 'till'))})</option>
-            <option value="pdc">PDC (post-dated cheque)</option>
-            <option value="bank">Bank transfer (available {money(balance(s, 'bank'))})</option>
-          </select>
-        </Field>
-        {m.from === 'bank' && <Field label="Bank method" id="pb-x"><select id="pb-x" value={m.method} onChange={(e) => setM({ ...m, method: e.target.value })}><option>Transfer</option><option>Cheque</option></select></Field>}
-      </div>
-      {pdc
-        ? <ChequeForm s={s} supplier={supplier} names={names} />
-        : <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} lockParty={!!supplier} initialParty={supplier} history={!supplier}
-            profileHref={(n) => '#/supplier/' + encodeURIComponent(n)} onPickParty={supplier ? undefined : (n) => { location.hash = '#/supplier/' + encodeURIComponent(n) }} limit={have} limitLabel={fromName} />}
+    <Card title={title || 'Pay a supplier'} right={right}>
+      {pdc && picked ? (
+        <>
+          {!supplier && (
+            <div className="invcard" style={{ marginBottom: 12 }}>
+              <div><span className="muted small">Supplier</span><b>{picked}</b></div>
+              <button type="button" className="btn sm" onClick={() => setPicked('')}>Change supplier</button>
+            </div>
+          )}
+          {paidFrom}
+          <ChequeForm s={s} supplier={picked} names={names} />
+        </>
+      ) : (
+        <Settle s={s} kind="supplier" items={all} names={names} onSave={onSave} lockParty={!!supplier} initialParty={picked} onParty={setPicked} beforeAmount={paidFrom} history={!supplier}
+          profileHref={(n) => '#/supplier/' + encodeURIComponent(n)} onPickParty={supplier ? undefined : (n) => { location.hash = '#/supplier/' + encodeURIComponent(n) }} limit={have} limitLabel={fromName} />
+      )}
     </Card>
   )
 }
