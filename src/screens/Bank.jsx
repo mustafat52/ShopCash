@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { actions } from '../lib/data'
-import { statementInfo, nameOf, bankLedger } from '../lib/calc'
+import { balance, bankLedger } from '../lib/calc'
+import { ChequesCard } from './Cheques'
 import { money, shortDate, round2, todayStr } from '../lib/dates'
 import { Card, Tile, Field, useResult, Empty, ReverseLink, ExportButton } from '../components'
 
@@ -45,54 +46,40 @@ function Ledger({ s }) {
   )
 }
 
-const SAMPLE = `date,description,in,out\n${todayStr()},Transfer from Sample Contracting LLC,2400,0\n${todayStr()},Wire fee,0,12`
+/** Money already promised to suppliers by cheque that has not left the bank yet, grouped by the month it will clear. */
+function ChequesAhead({ s }) {
+  const waiting = (s.cheques || []).filter((c) => !c.clearedOn)
+  if (!waiting.length) return null
+  const by = new Map()
+  for (const c of waiting) { const k = c.date.slice(0, 7); const o = by.get(k) || { k, n: 0, v: 0, who: new Set() }; o.n += 1; o.v = round2(o.v + c.amount); o.who.add(c.supplier); by.set(k, o) }
+  const months = [...by.values()].sort((a, b) => (a.k < b.k ? -1 : 1))
+  const label = (k) => new Date(k + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+  const t = todayStr()
+  return (
+    <Card title="Cheques that will leave the bank" right={`${waiting.length} cheque${waiting.length === 1 ? '' : 's'} waiting`}>
+      <div className="tw"><table className="dr-tbl">
+        <thead><tr><th>Month</th><th className="num">Cheques</th><th>Suppliers</th><th className="num">Amount</th></tr></thead>
+        <tbody>{months.map((m) => <tr key={m.k}><td><b>{label(m.k)}</b>{m.k < t.slice(0, 7) && <span className="bad small"> overdue</span>}</td><td className="num">{m.n}</td><td className="muted">{[...m.who].join(', ')}</td><td className="num"><b>{money(m.v)}</b></td></tr>)}</tbody>
+      </table></div>
+    </Card>
+  )
+}
 
 export default function Bank({ s }) {
-  const res = useResult()
-  const st = statementInfo(s)
-  const [text, setText] = useState('')
-  const diff = round2(st.stmtBalance - st.sysBalance)
-  const pending = st.notOnStatement.filter((m) => true)
+  const bank = balance(s, 'bank')
+  const waiting = round2((s.cheques || []).filter((c) => !c.clearedOn).reduce((a, c) => a + c.amount, 0))
   return (
     <>
-      <div className="topbar"><div><h1>Bank</h1><div className="muted">Bank entries are created by the sales, payments and cash deposits you already recorded. Here you only match them to the statement.</div></div>
-        <button className="btn dark" onClick={async () => res(await actions.autoMatch(), 'Matching finished.')}>Auto-match lines</button></div>
+      <div className="topbar"><div><h1>Bank</h1><div className="muted">Bank entries are created by the sales, payments and cash deposits you already recorded. Cheques you have issued are shown here until they clear.</div></div></div>
       <div className="tiles">
-        <Tile kind="bank" label="Bank balance in the system" value={money(st.sysBalance)} sub="Calculated" />
-        <Tile kind="bank" label="Bank statement balance" value={money(st.stmtBalance)} sub="Opening plus imported lines" />
-        <Tile label="Difference" value={money(diff)} sub={diff === 0 ? 'Fully balanced' : 'Explained by the items below'} subClass={diff === 0 ? 'ok' : 'warnc'} />
+        <Tile kind="bank" label="Bank balance" value={money(bank)} sub="Calculated from recorded entries" />
+        <Tile label="Cheques waiting to clear" value={money(waiting)} sub={waiting ? 'Will leave the bank on their cheque dates' : 'None issued'} subClass={waiting ? 'warnc' : 'ok'} />
+        <Tile label="Bank after all cheques clear" value={money(round2(bank - waiting))} sub={bank - waiting < 0 ? 'Not enough in the bank to cover them' : 'Balance once every cheque is cashed'} subClass={bank - waiting < 0 ? 'bad' : ''} />
       </div>
-      <Card title="On the statement, not in our records" right={`${st.unmatchedLines.length} line(s)`}>
-        {st.unmatchedLines.length ? (
-          <div className="tw"><table>
-            <thead><tr><th>Date</th><th>Description</th><th className="num">In</th><th className="num">Out</th><th>Record it as</th></tr></thead>
-            <tbody>{st.unmatchedLines.map((l) => (
-              <tr key={l.id}><td>{shortDate(l.date)}</td><td>{l.desc}</td><td className="num">{l.in ? money(l.in) : ''}</td><td className="num">{l.out ? money(l.out) : ''}</td>
-                <td>{l.out > 0 ? <button className="btn sm" onClick={async () => res(await actions.recordFromLine(l.id, 'charge'), 'Recorded as a bank charge.')}>Bank charge</button>
-                  : <span className="row" style={{ gap: 6 }}><button className="btn sm" onClick={async () => res(await actions.recordFromLine(l.id, 'receipt'), 'Recorded as a customer receipt.')}>Customer receipt</button><button className="btn sm" onClick={async () => res(await actions.recordFromLine(l.id, 'other'), 'Recorded.')}>Other</button></span>}</td></tr>
-            ))}</tbody>
-          </table></div>
-        ) : <div className="callout good">Every statement line is matched.</div>}
-      </Card>
-      <Card title="In our records, not yet on the statement" right={`${pending.length} item(s)`}>
-        {pending.length ? (
-          <div className="tw"><table>
-            <thead><tr><th>Date</th><th>Entry</th><th>Direction</th><th className="num">Amount</th></tr></thead>
-            <tbody>{pending.map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.note}</td><td>{m.to === 'bank' ? `In from ${nameOf(m.from)}` : `Out to ${nameOf(m.to)}`}</td><td className="num">{money(m.amount)}</td></tr>)}</tbody>
-          </table></div>
-        ) : <Empty>Nothing waiting for the bank.</Empty>}
-      </Card>
+      <ChequesAhead s={s} />
+      <ChequesCard s={s} />
       <BankEntry />
       <Ledger s={s} />
-      <Card title="Import statement lines" right="Paste CSV: date, description, money in, money out">
-        <div className="stack">
-          <textarea rows={5} style={{ padding: 10 }} aria-label="Statement CSV" placeholder={SAMPLE} value={text} onChange={(e) => setText(e.target.value)} />
-          <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setText(SAMPLE)}>Use sample lines</button>
-            <button className="btn primary" onClick={async () => { if (res(await actions.importStatement(text), 'Lines imported.')) { setText(''); await actions.autoMatch() } }}>Import and match</button>
-          </div>
-        </div>
-      </Card>
     </>
   )
 }

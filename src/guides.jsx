@@ -36,8 +36,8 @@ export const GUIDES = {
     note: 'An owner can reopen a closed day to correct it. "Copy day summary" prepares a short message with the day\'s sales, expenses, till count and balances for the owners\' group.',
   },
   bank: {
-    what: 'The bank ledger and the check against the bank statement. Bank entries come from sales, payments and cash deposits you already recorded, so you rarely type anything here.',
-    steps: ['The ledger shows every entry with a running balance.', '"Import statement lines" loads the bank statement and matches it to the entries automatically.', 'Lines on the statement but not in our records, such as bank charges, can be recorded with one click.', '"Record a bank-only entry" is for something that happened only at the bank.', 'A wrong entry in the ledger can be reversed with the link at its right (owners only).'],
+    what: 'The bank ledger and the cheques waiting to clear. Bank entries come from sales, payments and cash deposits you already recorded, so you rarely type anything here.',
+    steps: ['The ledger shows every entry with a running balance.', 'Cheques you have issued to suppliers are listed by month, with the bank balance you will have once they all clear.', 'A cheque that has been cashed is marked as cleared here, and only then does the money leave the bank.', '"Record a bank-only entry" is for something that happened only at the bank.', 'A wrong entry in the ledger can be reversed with the link at its right (owners only).'],
   },
   daily: {
     what: 'A day-by-day view of cash and bank: opening, money in, money out and closing for every date.',
