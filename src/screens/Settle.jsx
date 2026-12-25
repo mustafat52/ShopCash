@@ -115,7 +115,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
               <div className="muted small">Choose which {word}s this settles. Type an amount against any line, or enter the total above and it fills oldest first.</div>
               <div className="tw"><table className="stack-tbl">
                 <thead><tr><th>{cust ? 'Invoice' : 'Bill'}</th><th>Date</th><th>Due</th><th>Status</th><th className="num">Amount</th><th className="num">Balance</th><th className="num">{cust ? 'Receive now' : 'Pay now'}</th><th className="num">Balance after</th></tr></thead>
-                <tbody>{mine.map((i) => {
+                <tbody>{[...mine].sort((a, b) => String(a.no).localeCompare(String(b.no), undefined, { numeric: true }) || a.id - b.id).map((i) => {
                   const v = parseFloat(alloc[i.id]) || 0
                   return (
                     <tr key={i.id}><td data-label={cust ? 'Invoice' : 'Bill'}>{i.no}</td><td data-label="Date">{shortDate(i.date)}</td><td data-label="Due">{shortDate(i.due)}</td><td data-label="Status"><StatusPill status={i.status} /></td>

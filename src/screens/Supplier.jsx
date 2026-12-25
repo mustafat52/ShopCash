@@ -32,7 +32,7 @@ export default function Supplier({ s, param, go }) {
     )
   }
 
-  const open = bills.filter((b) => b.balance > 0.005).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.id - b.id))
+  const open = bills.filter((b) => b.balance > 0.005).sort((a, b) => String(a.no).localeCompare(String(b.no), undefined, { numeric: true }) || a.id - b.id)
   const closed = bills.filter((b) => b.balance <= 0.005)
   const sum = (a, f) => round2(a.reduce((x, y) => x + f(y), 0))
   const totalDue = sum(open, (b) => b.balance)

@@ -18,7 +18,7 @@ export function ChequeForm({ s, supplier = '', names = [], fixedIds = null, onDo
   const [f, setF] = useState({ no: '', date: '', note: '' })
   const all = useMemo(() => billsView(s), [s])
   const canon = exactName(party, names.length ? names : uniqueNames(all.map((b) => b.supplier)))
-  const mine = useMemo(() => (canon ? all.filter((b) => normName(b.supplier) === normName(canon) && b.balance > 0.005).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id)) : []), [all, canon])
+  const mine = useMemo(() => (canon ? all.filter((b) => normName(b.supplier) === normName(canon) && b.balance > 0.005).sort((a, b) => String(a.no).localeCompare(String(b.no), undefined, { numeric: true }) || a.id - b.id) : []), [all, canon])
   const free = mine.filter((b) => !onPending(b))
   const months = useMemo(() => {
     const m = new Map()
