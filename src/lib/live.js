@@ -8,7 +8,7 @@ export const configured = !!(URL && KEY)
 const sb = configured ? createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } }) : null
 const SNAP = 'shopcash-live-snapshot-v1'
 
-const empty = () => ({ v: 4, ready: false, loaded: false, stale: false, loadError: '', user: null, movements: [], invoices: [], bills: [], statement: [], statementOpening: 0, closedDays: {}, loans: [], actuals: {}, settings: {}, acctView: null })
+const empty = () => ({ v: 4, ready: false, loaded: false, stale: false, loadError: '', user: null, movements: [], invoices: [], bills: [], cheques: [], statement: [], statementOpening: 0, closedDays: {}, loans: [], actuals: {}, settings: {}, acctView: null })
 let state = empty()
 const listeners = new Set()
 const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()) }
@@ -28,9 +28,9 @@ async function fetchAll(table, order) {
 const num = (x) => Number(x)
 
 async function loadOwner() {
-  const [inv, bills, mov, al, st, cd, loans, lp, settings, actuals] = await Promise.all([
+  const [inv, bills, mov, al, st, cd, loans, lp, settings, actuals, chq] = await Promise.all([
     fetchAll('invoices', 'id'), fetchAll('bills', 'id'), fetchAll('movements', 'id'), fetchAll('allocations', 'id'),
-    fetchAll('statement_lines', 'id'), fetchAll('closed_days', 'date'), fetchAll('loans', 'id'), fetchAll('loan_payments', 'loan_id'), fetchAll('settings', 'key'), fetchAll('actuals', 'month'),
+    fetchAll('statement_lines', 'id'), fetchAll('closed_days', 'date'), fetchAll('loans', 'id'), fetchAll('loan_payments', 'loan_id'), fetchAll('settings', 'key'), fetchAll('actuals', 'month'), fetchAll('cheques', 'id'),
   ])
   // A cancelled sale or bill, and an entry that was reversed together with its cancelling twin, no longer exist as far as the screens
   // are concerned. They stay in the database (and in the Activity log) so nothing is ever lost.
@@ -44,7 +44,8 @@ async function loadOwner() {
   for (const c of cd) closedDays[c.date] = { by: c.closed_by, expected: num(c.expected), counted: num(c.counted), diff: num(c.diff), reason: c.reason, uncounted: !!c.uncounted }
   return {
     invoices: liveInv.map((i) => ({ id: i.id, no: i.no, date: i.date, customer: i.customer, type: i.type, amount: num(i.amount), terms: i.terms, discount: num(i.discount), discountDate: i.discount_date, remarks: i.remarks })),
-    bills: liveBills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
+    cheques: chq.filter((c) => !c.voided_at).map((c) => ({ id: c.id, supplier: c.supplier, no: c.no, date: c.date, amount: num(c.amount), note: c.note || '', clearedOn: c.cleared_on || null })),
+    bills: liveBills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, chequeId: b.cheque_id || null, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
     movements: liveMov.map((m) => ({ id: m.id, date: m.date, from: m.from_acct, to: m.to_acct, amount: num(m.amount), kind: m.kind, note: m.note, category: m.category || undefined, by: m.by_name || '', method: m.method || '', partner: m.partner || '', refLoan: m.ref_loan, alloc: allocBy[m.id] || [] })),
     statement: st.map((l) => ({ id: l.id, date: l.date, desc: l.descr, in: num(l.money_in), out: num(l.money_out), movementId: l.movement_id })),
     statementOpening: num(settings.find((x) => x.key === 'statement_opening')?.value || 0),
@@ -173,7 +174,9 @@ export const actions = {
   receivePaymentManual: (a) => rpc('receive_payment_manual', { p_date: a.date, p_customer: a.customer, p_mode: a.mode, p_lines: a.lines, p_method: a.method || null }),
   addBill: (a) => rpc('add_bill', { p_date: a.date, p_no: String(a.no), p_supplier: a.supplier, p_amount: a.amount, p_terms: Number(a.terms) || 0, p_pdc: a.pdcDate || null, p_supplier_inv: a.supplierInv || '', p_remarks: a.remarks || '', p_discount: a.discount || 0 }),
   payBills: (a) => rpc('pay_bills', { p_date: a.date, p_supplier: a.supplier, p_amount: a.amount, p_from: a.from, p_method: a.method || null }),
-  setBillPdc: (a) => rpc('set_bill_pdc', { p_supplier: a.supplier, p_lines: a.lines, p_date: a.date }),
+  issueCheque: (a) => rpc('issue_cheque', { p_supplier: a.supplier, p_bill_ids: a.ids, p_no: a.no, p_date: a.date, p_note: a.note || '' }),
+  clearCheque: (a) => rpc('clear_cheque', { p_id: a.id, p_date: a.date || null }),
+  cancelCheque: (a) => (String(a.reason || '').trim() ? rpc('cancel_cheque', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
   payBillsManual: (a) => rpc('pay_bills_manual', { p_date: a.date, p_supplier: a.supplier, p_from: a.from, p_lines: a.lines, p_method: a.method || null }),
   setDiscount: (a) => rpc('set_discount', { p_kind: a.kind, p_id: a.id, p_amount: a.amount || 0, p_date: a.date || null }),
   acctReceive: (a) => rpc('acct_receive', { p_customer: a.customer, p_mode: a.mode, p_lines: a.lines, p_method: a.method || null }),

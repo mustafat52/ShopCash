@@ -4,6 +4,7 @@ import { todayStr, money, shortDate, round2, diffDays } from '../lib/dates'
 import { Card, Tile, StatusPill, Empty, ReverseLink, ExportButton } from '../components'
 import { exactName, normName, uniqueNames } from '../lib/names'
 import { BillPanel, PayBills } from './Purchases'
+import { ChequesCard, ChequeTag } from './Cheques'
 
 const dayText = (d) => (d < 0 ? `${-d} day${d === -1 ? '' : 's'} overdue` : d === 0 ? 'Due today' : `In ${d} day${d === 1 ? '' : 's'}`)
 
@@ -61,7 +62,7 @@ export default function Supplier({ s, param, go }) {
       <td data-label="Their inv.">{b.supplierInv || <span className="muted">-</span>}</td>
       <td data-label="Bill date">{shortDate(b.date)}</td>
       <td data-label="Terms">{b.terms ? `${b.terms} days` : 'Immediate'}</td>
-      <td data-label="Due">{shortDate(b.due)}{b.pdcDate ? <div className="muted small">Cheque dated</div> : null}</td>
+      <td data-label="Due">{shortDate(b.due)}<ChequeTag b={b} /></td>
       {showDays && <td data-label="When" className={diffDays(b.due, t) < 0 ? 'bad' : ''}>{dayText(diffDays(b.due, t))}</td>}
       <td className="num" data-label="Amount">{money(b.amount)}</td>
       <td className="num" data-label="Discount">{b.discount ? money(b.discount) : ''}</td>
@@ -84,7 +85,7 @@ export default function Supplier({ s, param, go }) {
       <div className="tiles">
         <Tile label="Total due to him" value={money(totalDue)} sub={open.length ? `Across ${open.length} open bill${open.length === 1 ? '' : 's'}` : 'Nothing owed'} subClass={totalDue ? 'warnc' : 'ok'} />
         <Tile label="Overdue" value={money(overdue)} sub={overdue ? 'Pay or agree a new date' : 'Nothing overdue'} subClass={overdue ? 'bad' : 'ok'} />
-        <Tile label="Next payment" value={next ? shortDate(next.due) : 'None'} sub={next ? `${dayText(nextDays)} · bill ${next.no} · ${money(next.balance)}` : 'No open bills'} subClass={next && nextDays < 0 ? 'bad' : ''} />
+        <Tile label="Next payment" value={next ? shortDate(next.due) : 'None'} sub={next ? `${dayText(nextDays)} · bill ${next.no} · ${money(next.balance)}${next.cheque ? ` · cheque ${next.cheque.no}` : ''}` : 'No open bills'} subClass={next && nextDays < 0 ? 'bad' : ''} />
         <Tile label="Due in next 7 days" value={money(in7)} sub="Not counting overdue" />
       </div>
       <div className="tiles" style={{ marginTop: 12 }}>
@@ -95,6 +96,7 @@ export default function Supplier({ s, param, go }) {
       </div>
 
       {open.length > 0 && <PayBills s={s} supplier={name} title={`Pay ${name}, bill by bill`} />}
+      <ChequesCard s={s} supplier={name} />
 
       <Card title="Open bills, earliest due first" right={open.length ? `${open.length} bill${open.length === 1 ? '' : 's'}, ${money(totalDue)}` : ''}>
         {open.length ? (

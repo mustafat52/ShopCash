@@ -347,3 +347,6 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   .ph-body .dr-nav { justify-content: flex-start; }
 }
 @media print { .dr-tabs { display: none; } .dr-scroll { max-height: none; overflow: visible; } }
+.dr-tbl td { vertical-align: middle; }
+.fgrid .span2 { grid-column: span 2; }
+@media (max-width: 640px) { .fgrid .span2 { grid-column: auto; } }

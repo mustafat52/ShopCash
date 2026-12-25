@@ -74,7 +74,7 @@ export default function Actions({ s }) {
             {a.pdc.length > 0 && (
               <Section id="a-pd" tone="warn" title="Post-dated cheques clearing within 7 days" count={a.pdc.length} total={pdcTotal} cta={<a className="btn sm" href="#/bank">Open bank</a>}>
                 <div className="tw"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Clears on</th><th className="num">Amount</th></tr></thead>
-                  <tbody>{a.pdc.map((x) => <tr key={x.id}><td>{x.no}</td><td>{x.supplier}</td><td>{showDate(x.pdcDate)}</td><td className="num"><b>{money(x.balance)}</b></td></tr>)}</tbody></table></div>
+                  <tbody>{a.pdc.map((x) => <tr key={x.id}><td>{x.no}{x.cheque ? <div className="muted small">Cheque {x.cheque.no}</div> : null}</td><td>{x.supplier}</td><td>{showDate(x.pdcDate)}</td><td className="num"><b>{money(x.balance)}</b></td></tr>)}</tbody></table></div>
                 <div className="muted small" style={{ marginTop: 8 }}>Keep enough in the bank to cover these.</div>
               </Section>
             )}

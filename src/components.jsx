@@ -58,9 +58,9 @@ export function Card({ title, right, children, className = '', id }) {
   )
 }
 
-export function Field({ label, id, children }) {
+export function Field({ label, id, children, className = "" }) {
   return (
-    <div className="field">
+    <div className={`field ${className}`}>
       <label htmlFor={id}>{label}</label>
       {children}
     </div>

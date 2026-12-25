@@ -84,13 +84,14 @@ export function invoicesView(s) {
 export function billsView(s) {
   const t = todayStr()
   const { bill } = allocMap(s)
+  const chq = Object.fromEntries((s.cheques || []).map((c) => [c.id, c]))
   return s.bills
     .map((b) => {
       const paid = round2(bill[b.id] || 0)
       const bal = round2(b.amount - paid - (b.discount || 0))
       const due = b.pdcDate || addDays(b.date, b.terms || 0)
       const over = Math.max(diffDays(t, due), 0)
-      return { ...b, paid, balance: bal, due, status: statusOf(bal, due, t), daysOver: over, bucket: bucketOf(diffDays(t, due)) }
+      return { ...b, paid, balance: bal, due, status: statusOf(bal, due, t), daysOver: over, bucket: bucketOf(diffDays(t, due)), cheque: chq[b.chequeId] || null }
     })
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id))
 }
