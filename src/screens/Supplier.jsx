@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { billsView, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate, round2, diffDays } from '../lib/dates'
-import { Card, Tile, StatusPill, Empty, ReverseLink, ExportButton } from '../components'
+import { Card, Tile, StatusPill, Empty, EntryActions, ExportButton } from '../components'
 import { exactName, normName, uniqueNames } from '../lib/names'
 import { BillPanel, PayBills } from './Purchases'
 import { ChequesCard, ChequeTag } from './Cheques'
@@ -45,7 +45,7 @@ export default function Supplier({ s, param, go }) {
   const terms = bills.length ? Math.round(bills.reduce((a, b) => a + (b.terms || 0), 0) / bills.length) : 0
   const billNo = Object.fromEntries(bills.map((b) => [b.id, b.no]))
   const fromName = (k) => ({ bank: 'Bank', till: 'Shop till', ownerA: 'Yusuf (carried cash)', ownerB: 'Hunaid (carried cash)' }[k] || nameOf(k))
-  const srcName = (m) => (m.kind === 'import' ? 'Earlier payment (from the Excel)' : fromName(m.from))
+  const srcName = (m) => (m.kind === 'import' ? 'Earlier payment (before the system)' : fromName(m.from))
 
   // Statement: bills and payments in date order with a running balance of what we owe him.
   const ledger = [
@@ -120,7 +120,7 @@ export default function Supplier({ s, param, go }) {
                 <td data-label="Settled bills">{m.mine.map((a) => <div key={a.id}>Bill {billNo[a.id]}: {money(a.amount)}</div>)}</td>
                 <td data-label="Entered by" className="muted">{m.by}</td>
                 <td className="num" data-label="Amount"><b>{money(round2(m.mine.reduce((x, a) => x + a.amount, 0)))}</b></td>
-                <td><ReverseLink s={s} entry={m} /></td>
+                <td><EntryActions s={s} entry={m} /></td>
               </tr>))}</tbody>
           </table></div>
         ) : <Empty>No payment has been made to {name} yet.</Empty>}

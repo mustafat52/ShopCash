@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { loanSummary, balance } from '../lib/calc'
 import { todayStr, money, showDate } from '../lib/dates'
-import { Card, Tile, Field, Tabs, useResult, Pill, ReverseLink } from '../components'
+import { Card, Tile, Field, Tabs, useResult, Pill, ReverseLink, ReasonDialog } from '../components'
 
 function LumpLoan({ l }) {
   const res = useResult()
@@ -91,12 +91,61 @@ function AddLoan() {
   )
 }
 
+function LoanTools({ l }) {
+  const res = useResult()
+  const [mode, setMode] = useState('')   // '', 'edit', 'delete'
+  const [f, setF] = useState({ lender: l.lender, installment: String(l.installment || ''), term: String(l.term || ''), firstDue: l.dues?.[0] || l.firstDue || '', lumpDue: l.lumpDue || '', contingent: String(l.contingent || ''), repaidBefore: String(l.repaidBefore || ''), reason: '' })
+  const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
+  const n = (x) => parseFloat(x) || 0
+  const lump = l.kind === 'lump'
+  const save = async (e) => {
+    e.preventDefault()
+    const r = await actions.editLoan({ id: l.id, lender: f.lender, installment: n(f.installment), term: parseInt(f.term, 10) || 0, firstDue: f.firstDue, lumpDue: f.lumpDue, contingent: n(f.contingent), repaidBefore: n(f.repaidBefore), reason: f.reason })
+    if (res(r, 'Loan updated.')) setMode('')
+  }
+  return (
+    <div style={{ margin: '4px 0 18px' }}>
+      <div className="row" style={{ justifyContent: 'flex-end', gap: 18 }}>
+        {mode !== 'edit' && <button type="button" className="btn sm" onClick={() => setMode('edit')}>Edit {l.lender}</button>}
+        <button type="button" className="linkbtn danger" onClick={() => setMode('delete')}>Delete this loan</button>
+      </div>
+      {mode === 'edit' && (
+        <Card title={`Edit the loan from ${l.lender}`} right="The loan amount and the date it was received cannot change. To change those, delete the loan and enter it again.">
+          <form className="stack" onSubmit={save}>
+            <div className="fgrid">
+              <Field label="Lender" id={`le-l${l.id}`}><input id={`le-l${l.id}`} value={f.lender} onChange={(e) => set('lender', e.target.value)} /></Field>
+              {lump ? <>
+                <Field label="Repayment due date" id={`le-u${l.id}`}><input id={`le-u${l.id}`} type="date" value={f.lumpDue} onChange={(e) => set('lumpDue', e.target.value)} /></Field>
+                <Field label="Repaid before using the system" id={`le-r${l.id}`}><input id={`le-r${l.id}`} inputMode="decimal" value={f.repaidBefore} onChange={(e) => set('repaidBefore', e.target.value)} /></Field>
+              </> : <>
+                <Field label="Monthly installment" id={`le-i${l.id}`}><input id={`le-i${l.id}`} inputMode="decimal" value={f.installment} onChange={(e) => set('installment', e.target.value)} /></Field>
+                <Field label="Number of installments" id={`le-t${l.id}`}><input id={`le-t${l.id}`} inputMode="numeric" value={f.term} onChange={(e) => set('term', e.target.value)} /></Field>
+                <Field label="First due date" id={`le-f${l.id}`}><input id={`le-f${l.id}`} type="date" value={f.firstDue} onChange={(e) => set('firstDue', e.target.value)} /></Field>
+              </>}
+              <Field label="Additional contingent draw (if any)" id={`le-c${l.id}`}><input id={`le-c${l.id}`} inputMode="decimal" value={f.contingent} onChange={(e) => set('contingent', e.target.value)} /></Field>
+            </div>
+            {!lump && <div className="muted small">Installments already paid keep the amount that was actually paid. The new installment applies to the ones still to come.</div>}
+            <Field label="Why is this being changed? (kept in the Activity log)" id={`le-w${l.id}`}><input id={`le-w${l.id}`} value={f.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: terms renegotiated" /></Field>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn" onClick={() => setMode('')}>Cancel</button>
+              <button type="submit" className="btn primary" disabled={!f.lender.trim() || !f.reason.trim()}>Save changes</button>
+            </div>
+          </form>
+        </Card>
+      )}
+      {mode === 'delete' && <ReasonDialog title={`Delete the loan from ${l.lender}?`} confirmLabel="Delete the loan"
+        text={`${money(l.principal)}. Every repayment made on it goes back to the bank or till it came from, and the money received is taken back out. The loan disappears from the screens, and the Activity log keeps a record. It is refused if the loan money has already been spent and the bank or till no longer holds it.`}
+        onConfirm={(reason) => actions.deleteLoan({ id: l.id, reason })} onClose={() => setMode('')} />}
+    </div>
+  )
+}
+
 export default function Loans({ s }) {
   const loans = loanSummary(s)
   return (
     <>
       <div className="topbar"><div><h1>Loans</h1><div className="muted">Loans taken, what is repaid, and what is still owed. Payments leave the bank or the till in one step.</div></div></div>
-      {loans.map((l) => (l.kind === 'lump' ? <LumpLoan key={l.id} l={l} /> : <InstallmentLoan key={l.id} s={s} l={l} />))}
+      {loans.map((l) => <div key={l.id}>{l.kind === 'lump' ? <LumpLoan l={l} /> : <InstallmentLoan s={s} l={l} />}<LoanTools l={l} /></div>)}
       <AddLoan />
     </>
   )

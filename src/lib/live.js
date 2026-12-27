@@ -45,12 +45,12 @@ async function loadOwner() {
   return {
     invoices: liveInv.map((i) => ({ id: i.id, no: i.no, date: i.date, customer: i.customer, type: i.type, amount: num(i.amount), terms: i.terms, discount: num(i.discount), discountDate: i.discount_date, remarks: i.remarks })),
     cheques: chq.filter((c) => !c.voided_at).map((c) => ({ id: c.id, supplier: c.supplier, no: c.no, date: c.date, amount: num(c.amount), note: c.note || '', clearedOn: c.cleared_on || null })),
-    bills: liveBills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, chequeId: b.cheque_id || null, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
+    bills: liveBills.map((b) => ({ id: b.id, no: b.no, date: b.date, supplier: b.supplier, amount: num(b.amount), terms: b.terms, pdcDate: b.pdc_date, chequeNo: b.cheque_no || '', chequeId: b.cheque_id || null, supplierInv: b.supplier_inv, remarks: b.remarks, discount: num(b.discount), discountDate: b.discount_date })),
     movements: liveMov.map((m) => ({ id: m.id, date: m.date, from: m.from_acct, to: m.to_acct, amount: num(m.amount), kind: m.kind, note: m.note, category: m.category || undefined, by: m.by_name || '', method: m.method || '', partner: m.partner || '', refLoan: m.ref_loan, alloc: allocBy[m.id] || [] })),
     statement: st.map((l) => ({ id: l.id, date: l.date, desc: l.descr, in: num(l.money_in), out: num(l.money_out), movementId: l.movement_id })),
     statementOpening: num(settings.find((x) => x.key === 'statement_opening')?.value || 0),
     closedDays,
-    loans: loans.map((l) => {
+    loans: loans.filter((l) => !l.voided_at).map((l) => {
       const paid = {}
       for (const p of lp.filter((x) => x.loan_id === l.id)) paid[p.n] = { date: p.date, movementId: p.movement_id }
       return { id: l.id, lender: l.lender, kind: l.kind, principal: num(l.principal), installment: num(l.installment), term: l.term, dateReceived: l.date_received, lumpDue: l.lump_due, contingent: num(l.contingent), repaidBefore: num(l.repaid_before), dues: Array.from({ length: l.term }, (_, i) => addMonths(l.first_due, i)), paid }
@@ -175,7 +175,7 @@ export const actions = {
   addBill: (a) => rpc('add_bill', { p_date: a.date, p_no: String(a.no), p_supplier: a.supplier, p_amount: a.amount, p_terms: Number(a.terms) || 0, p_pdc: a.pdcDate || null, p_supplier_inv: a.supplierInv || '', p_remarks: a.remarks || '', p_discount: a.discount || 0 }),
   payBills: (a) => rpc('pay_bills', { p_date: a.date, p_supplier: a.supplier, p_amount: a.amount, p_from: a.from, p_method: a.method || null }),
   issueCheque: (a) => rpc('issue_cheque', { p_supplier: a.supplier, p_bill_ids: a.ids, p_no: a.no, p_date: a.date, p_note: a.note || '' }),
-  clearCheque: (a) => rpc('clear_cheque', { p_id: a.id, p_date: a.date || null }),
+  clearCheque: (a) => rpc('clear_cheque', { p_id: a.id, p_date: a.date || null, p_bank: a.bank !== false }),
   cancelCheque: (a) => (String(a.reason || '').trim() ? rpc('cancel_cheque', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
   payBillsManual: (a) => rpc('pay_bills_manual', { p_date: a.date, p_supplier: a.supplier, p_from: a.from, p_lines: a.lines, p_method: a.method || null }),
   setDiscount: (a) => rpc('set_discount', { p_kind: a.kind, p_id: a.id, p_amount: a.amount || 0, p_date: a.date || null }),
@@ -193,7 +193,12 @@ export const actions = {
   setLoanContingent: (a) => rpc('set_loan_contingent', { p_loan_id: a.loanId, p_amount: a.amount || 0 }),
   saveSettings: (obj) => rpc('save_settings', { p: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, String(v ?? '')])) }),
   saveActual: (a) => rpc('save_actual', { p_month: a.month, p_sales: a.sales === '' || a.sales == null ? null : Number(a.sales), p_gp: a.gp === '' || a.gp == null ? null : Number(a.gp) }),
+  editEntry: (a) => (String(a.reason || '').trim() ? rpc('edit_entry', { p_id: a.id, p_date: a.date, p_amount: a.amount, p_note: a.note ?? null, p_category: a.category || null, p_account: a.account || null, p_method: a.method || null, p_reason: a.reason }) : { error: 'Enter the reason for the change.' }),
+  deleteLoan: (a) => (String(a.reason || '').trim() ? rpc('delete_loan', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
+  editLoan: (a) => (String(a.reason || '').trim() ? rpc('edit_loan', { p_id: a.id, p_lender: a.lender, p_installment: a.installment || 0, p_term: a.term || 0, p_first_due: a.firstDue || null, p_lump_due: a.lumpDue || null, p_contingent: a.contingent || 0, p_repaid_before: a.repaidBefore || 0, p_reason: a.reason }) : { error: 'Enter the reason for the change.' }),
+  editCheque: (a) => (String(a.reason || '').trim() ? rpc('edit_cheque', { p_id: a.id, p_no: a.no, p_date: a.date, p_note: a.note || '', p_reason: a.reason }) : { error: 'Enter the reason for the change.' }),
   reverseEntry: (a) => (String(a.reason || '').trim() ? rpc('reverse_entry', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
+  editBill: (a) => (String(a.reason || '').trim() ? rpc('edit_bill', { p_id: a.id, p_supplier: a.supplier, p_amount: a.amount, p_discount: a.discount || 0, p_terms: a.terms === '' || a.terms == null ? null : Number(a.terms), p_supplier_inv: a.supplierInv || '', p_remarks: a.remarks || '', p_reason: a.reason, p_cheque_no: a.chequeNo || null, p_pdc_date: a.pdcDate || null }) : { error: 'Enter the reason for the change.' }),
   editInvoice: (a) => (String(a.reason || '').trim() ? rpc('edit_invoice', { p_id: a.id, p_customer: a.customer, p_amount: a.amount, p_discount: a.discount || 0, p_terms: a.terms === '' || a.terms == null ? null : Number(a.terms), p_remarks: a.remarks || '', p_reason: a.reason }) : { error: 'Enter the reason for the change.' }),
   voidSale: (a) => (String(a.reason || '').trim() ? rpc('void_sale', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),
   voidBill: (a) => (String(a.reason || '').trim() ? rpc('void_bill', { p_id: a.id, p_reason: a.reason }) : { error: 'Enter the reason.' }),

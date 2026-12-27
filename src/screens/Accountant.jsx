@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { dayTill, salesOn, statusOf } from '../lib/calc'
 import { actions } from '../lib/data'
 import { todayStr, money, showDate } from '../lib/dates'
-import { Card, Tile, Tabs, Field, useResult } from '../components'
+import { Card, Tile, Tabs, Field, useResult, ReasonDialog, EntryActions } from '../components'
 import { uniqueNames } from '../lib/names'
 import { isUnnamed } from '../lib/export'
-import { SaleForm, SalesTable } from './Sales'
+import { SaleForm, SalesTable, EditInvoice } from './Sales'
 import { Settle } from './Settle'
 import { CATEGORIES } from './Expenses'
 import { CountForm, CloseReminder, UnclosedNotice } from './DayClose'
@@ -77,16 +77,18 @@ function TodayLog({ s }) {
   return (
     <Card title="Other entries today" right="Collections, supplier payments and expenses">
       <div className="tw"><table className="stack-tbl">
-        <thead><tr><th>Type</th><th>Details</th><th>Where</th><th className="num">Amount</th></tr></thead>
-        <tbody>{log.map((m) => <tr key={m.id}><td data-label="Type">{LOG_TITLE[m.kind]}</td><td data-label="Details">{m.note}</td><td data-label="Where">{m.from === 'bank' || m.to === 'bank' ? 'Bank' : 'Till'}</td><td className="num" data-label="Amount">{money(m.amount)}</td></tr>)}</tbody>
+        <thead><tr><th>Type</th><th>Details</th><th>Where</th><th className="num">Amount</th><th></th></tr></thead>
+        <tbody>{log.map((m) => <tr key={m.id}><td data-label="Type">{LOG_TITLE[m.kind]}</td><td data-label="Details">{m.note}</td><td data-label="Where">{m.from === 'bank' || m.to === 'bank' ? 'Bank' : 'Till'}</td><td className="num" data-label="Amount">{money(m.amount)}</td><td className="num"><EntryActions s={s} entry={{ ...m, date: todayStr() }} /></td></tr>)}</tbody>
       </table></div>
-      <div className="muted small" style={{ marginTop: 8 }}>A wrong entry is cancelled by an owner, never edited. Tell an owner if something here is not right.</div>
+      <div className="muted small" style={{ marginTop: 8 }}>A wrong customer payment can be edited or deleted here. Supplier payments and expenses are corrected by an owner, so tell one if something there is not right.</div>
     </Card>
   )
 }
 
 export default function Accountant({ s }) {
   const t = todayStr()
+  const [editInv, setEditInv] = useState(null)
+  const [delInv, setDelInv] = useState(null)
   const d = dayTill(s, t)
   const today = salesOn(s, t)
   const [tab, setTab] = useState('sale')
@@ -105,7 +107,15 @@ export default function Accountant({ s }) {
       {tab === 'collect' && <Collect s={s} />}
       {tab === 'pay' && <PaySupplier s={s} till={d.closing} />}
       {tab === 'expense' && <Expense s={s} till={d.closing} />}
-      <Card title="Today's sales"><SalesTable rows={today.rows} empty="No sales recorded yet today." /></Card>
+      <Card title="Today's sales" right="You can correct or delete a sale entered today">
+        <SalesTable rows={today.rows} empty="No sales recorded yet today." rowActions={(i) => <span className="row" style={{ gap: 12, justifyContent: 'flex-end' }}>
+          <button type="button" className="linkbtn" onClick={() => { setEditInv(i); setTimeout(() => document.getElementById('ei-c')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50) }}>Edit</button>
+          <button type="button" className="linkbtn danger" onClick={() => setDelInv(i)}>Delete</button></span>} />
+        {editInv && <EditInvoice key={editInv.id} s={s} inv={editInv} customers={uniqueNames(s.acctView.customers.filter((c) => !isUnnamed(c)))} onDone={() => setEditInv(null)} />}
+        {delInv && <ReasonDialog title={`Delete invoice ${delInv.no}?`} confirmLabel="Delete the sale"
+          text={`${delInv.customer}, ${money(delInv.amount)}. The sale and the money received on it are removed, so the shop till figure goes down by what was received. An owner can see it in the Activity log.`}
+          onConfirm={(reason) => actions.voidSale({ id: delInv.id, reason })} onClose={() => setDelInv(null)} />}
+      </Card>
       <TodayLog s={s} />
       <Card title="End of day count" id="endcount"><CountForm s={s} date={t} /></Card>
     </>

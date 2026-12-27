@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { actions } from '../lib/data'
 import { balance, custodyAge, custodyBreakdown, ownerStatement, nameOf, ACCT_NAME } from '../lib/calc'
 import { todayStr, diffDays, money, shortDate } from '../lib/dates'
-import { Card, Field, Tile, Tabs, useResult, Empty, ReverseLink } from '../components'
+import { Card, Field, Tile, Tabs, useResult, Empty, EntryActions } from '../components'
 import { CATEGORIES } from './Expenses'
 
 const KINDS = [
@@ -43,7 +43,7 @@ function OwnerStatement({ s, owner }) {
         <thead><tr><th>Date</th><th>What</th><th>Entered by</th><th className="num">Received</th><th className="num">Gave</th><th className="num">Carrying after</th><th /></tr></thead>
         <tbody>{[...rows].reverse().slice(0, 80).map((r) => (
           <tr key={r.m.id}><td data-label="Date">{shortDate(r.m.date)}</td><td data-label="What">{r.m.note}<div className="muted small">{r.got ? `From ${r.where}` : `To ${r.where}`}</div></td><td data-label="Entered by">{r.m.by}</td>
-            <td className="num" data-label="Received">{r.got ? money(r.amount) : '-'}</td><td className="num" data-label="Gave">{r.got ? '-' : money(r.amount)}</td><td className="num" data-label="Carrying after"><b>{money(r.run)}</b></td><td><ReverseLink s={s} entry={r.m} /></td></tr>
+            <td className="num" data-label="Received">{r.got ? money(r.amount) : '-'}</td><td className="num" data-label="Gave">{r.got ? '-' : money(r.amount)}</td><td className="num" data-label="Carrying after"><b>{money(r.run)}</b></td><td><EntryActions s={s} entry={r.m} /></td></tr>
         ))}</tbody>
       </table></div>
     </div>
@@ -87,7 +87,7 @@ export default function Custody({ s }) {
         {view !== 'all' ? <OwnerStatement s={s} owner={view} /> : rows.length ? (
           <div className="tw"><table>
             <thead><tr><th>Date</th><th>What</th><th>From</th><th>To</th><th>Entered by</th><th className="num">Amount</th><th /></tr></thead>
-            <tbody>{rows.slice(0, 40).map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.note}</td><td>{nameOf(m.from)}</td><td>{nameOf(m.to)}</td><td>{m.by}</td><td className="num">{money(m.amount)}</td><td><ReverseLink s={s} entry={m} /></td></tr>)}</tbody>
+            <tbody>{rows.slice(0, 40).map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.note}</td><td>{nameOf(m.from)}</td><td>{nameOf(m.to)}</td><td>{m.by}</td><td className="num">{money(m.amount)}</td><td><EntryActions s={s} entry={m} /></td></tr>)}</tbody>
           </table></div>
         ) : <Empty>No movements yet.</Empty>}
       </Card>

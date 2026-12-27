@@ -3,7 +3,7 @@ import { actions } from '../lib/data'
 import { balance, bankLedger } from '../lib/calc'
 import { ChequesCard } from './Cheques'
 import { money, shortDate, round2, todayStr } from '../lib/dates'
-import { Card, Tile, Field, useResult, Empty, ReverseLink, ExportButton } from '../components'
+import { Card, Tile, Field, useResult, Empty, EntryActions, ExportButton } from '../components'
 
 function BankEntry() {
   const res = useResult()
@@ -39,7 +39,7 @@ function Ledger({ s }) {
       {shown.length ? (
         <div className="tw"><table>
           <thead><tr><th>Date</th><th>Type</th><th>Details</th><th className="num">In</th><th className="num">Out</th><th className="num">Balance</th><th /></tr></thead>
-          <tbody>{shown.map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.type}</td><td>{m.note}</td><td className="num">{m.inn ? money(m.inn) : ''}</td><td className="num">{m.out ? money(m.out) : ''}</td><td className="num">{money(m.running)}</td><td><ReverseLink s={s} entry={m} /></td></tr>)}</tbody>
+          <tbody>{shown.map((m) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{m.type}</td><td>{m.note}</td><td className="num">{m.inn ? money(m.inn) : ''}</td><td className="num">{m.out ? money(m.out) : ''}</td><td className="num">{money(m.running)}</td><td><EntryActions s={s} entry={m} /></td></tr>)}</tbody>
         </table></div>
       ) : <Empty>No bank entries yet.</Empty>}
     </Card>

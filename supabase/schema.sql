@@ -326,8 +326,8 @@ begin
                   'amount', amount, 'terms', terms, 'paid', paid, 'discount', discount, 'remarks', remarks) order by id desc)
                 from (select i.id, i.no, i.date, i.customer, i.type, i.amount, i.terms, b.paid as paid, b.discount as discount, i.remarks from public.invoices i join private.invoice_bal b on b.id = i.id where i.date = v_t and i.voided_at is null) q), '[]'::jsonb),
     'unclosed', (select coalesce(jsonb_agg(to_char(g.d, 'YYYY-MM-DD') order by g.d), '[]'::jsonb) from generate_series(
-                   greatest((select min(date) from public.movements), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
-                 where exists (select 1 from public.movements) and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
+                   greatest((select min(date) from public.movements where kind <> 'import'), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
+                 where exists (select 1 from public.movements where kind <> 'import') and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
     'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'uncounted', uncounted, 'reason', reason) from public.closed_days where date = v_t)
   );
 end $$;
@@ -485,7 +485,7 @@ begin
   perform private.require_owner();
   if p_from not in ('till','bank') then raise exception 'Pay from the till or the bank.'; end if;
   for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
-    select balance into v_bal from private.bill_bal where id = r.id and supplier = p_supplier;
+    select balance into v_bal from private.bill_bal where id = r.id and private.canon_name('supplier', supplier) = private.canon_name('supplier', p_supplier);
     if v_bal is null then raise exception 'A bill does not belong to this supplier.'; end if;
     if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the bill balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
     v_total := v_total + r.amt;
@@ -605,8 +605,8 @@ begin
                   and not exists (select 1 from public.movements r where r.reversal_of = m.id)
                   and ((m.kind = 'receipt' and m.note like 'Payment from%') or m.kind = 'payment' or m.kind = 'expense')), '[]'::jsonb),
     'unclosed', (select coalesce(jsonb_agg(to_char(g.d, 'YYYY-MM-DD') order by g.d), '[]'::jsonb) from generate_series(
-                   greatest((select min(date) from public.movements), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
-                 where exists (select 1 from public.movements) and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
+                   greatest((select min(date) from public.movements where kind <> 'import'), private.shop_today() - 14)::timestamp, (private.shop_today() - 1)::timestamp, interval '1 day') g(d)
+                 where exists (select 1 from public.movements where kind <> 'import') and not exists (select 1 from public.closed_days c where c.date = g.d::date)),
     'closed', (select jsonb_build_object('by', closed_by, 'expected', expected, 'counted', counted, 'diff', diff, 'uncounted', uncounted, 'reason', reason) from public.closed_days where date = v_t)
   );
 end $$;
@@ -764,7 +764,7 @@ begin
   perform private.require_owner();
   if p_from not in ('till','bank') then raise exception 'Pay from the till or the bank.'; end if;
   for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
-    select balance into v_bal from private.bill_bal where id = r.id and supplier = p_supplier;
+    select balance into v_bal from private.bill_bal where id = r.id and private.canon_name('supplier', supplier) = private.canon_name('supplier', p_supplier);
     if v_bal is null then raise exception 'A bill does not belong to this supplier.'; end if;
     if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the bill balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
     v_total := v_total + r.amt;
@@ -1261,7 +1261,7 @@ begin
   perform private.require_owner();
   if p_from not in ('till','bank','ownerA','ownerB') then raise exception 'Pay from the bank, the till or an owner''s cash.'; end if;
   for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
-    select balance into v_bal from private.bill_bal where id = r.id and supplier = p_supplier;
+    select balance into v_bal from private.bill_bal where id = r.id and private.canon_name('supplier', supplier) = private.canon_name('supplier', p_supplier);
     if v_bal is null then raise exception 'A bill does not belong to this supplier.'; end if;
     if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the bill balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
     v_total := v_total + r.amt;
@@ -1327,7 +1327,7 @@ declare r record; v_bal numeric; v_total numeric := 0; v_mid bigint;
 begin
   if p_from not in ('till','bank','ownerA','ownerB') then raise exception 'Pay from the bank, the till or an owner''s cash.'; end if;
   for r in select id, round(sum(amount), 2) as amt from jsonb_to_recordset(p_lines) as t(id bigint, amount numeric) group by id having sum(amount) > 0.005 loop
-    select balance into v_bal from private.bill_bal where id = r.id and supplier = p_supplier;
+    select balance into v_bal from private.bill_bal where id = r.id and private.canon_name('supplier', supplier) = private.canon_name('supplier', p_supplier);
     if v_bal is null then raise exception 'A bill does not belong to this supplier.'; end if;
     if r.amt > v_bal + 0.005 then raise exception 'An amount is more than the bill balance of %.', to_char(v_bal, 'FM999,999,990.00'); end if;
     v_total := v_total + r.amt;
@@ -1434,6 +1434,460 @@ begin
     v_total := v_total + round((x->>'amount')::numeric, 2); v_nos := v_nos || case when v_nos = '' then '' else ', ' end || b.no;
   end loop;
   perform private.log_activity('Cheque issued', 'Post-dated cheque to ' || v_sup || ' dated ' || p_date || ' for bill(s) ' || v_nos, v_total);
+end $$;
+
+
+-- ---------------------------------------------------------------- v10: post-dated cheques, one cheque for many bills
+-- A cheque is issued for WHOLE bills (never part of a bill), usually all of one supplier's bills for a month. Nothing is paid until the
+-- cheque clears; then one click pays every bill on it from the bank. Replaces the earlier per-bill set_bill_pdc.
+drop function if exists public.set_bill_pdc(text, jsonb, date);
+create table if not exists public.cheques (
+  id bigint generated always as identity primary key,
+  supplier text not null,
+  no text not null,
+  date date not null,
+  amount numeric(14,2) not null check (amount > 0),
+  note text not null default '',
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now(),
+  cleared_on date,
+  voided_at timestamptz,
+  void_reason text
+);
+alter table public.bills add column if not exists cheque_id bigint references public.cheques(id);
+alter table public.cheques enable row level security;
+drop policy if exists owner_read on public.cheques;
+create policy owner_read on public.cheques for select to authenticated using (public.is_owner());
+
+create or replace function public.issue_cheque(p_supplier text, p_bill_ids jsonb, p_no text, p_date date, p_note text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare b record; v_sup text := private.canon_name('supplier', p_supplier); v_total numeric := 0; v_nos text := ''; v_id bigint; v_n int := 0; v_ids bigint[];
+begin
+  perform private.require_owner();
+  select coalesce(array_agg(distinct value::bigint), '{}') into v_ids from jsonb_array_elements_text(coalesce(p_bill_ids, '[]'::jsonb));
+  if coalesce(trim(p_no), '') = '' then raise exception 'Enter the cheque number.'; end if;
+  if p_date is null or p_date <= private.shop_today() then raise exception 'A post-dated cheque must carry a future date.'; end if;
+  if cardinality(v_ids) = 0 then raise exception 'Choose the bills this cheque is for.'; end if;
+  if exists (select 1 from public.cheques where supplier = v_sup and no = trim(p_no) and voided_at is null) then
+    raise exception 'Cheque % to % is already recorded.', trim(p_no), v_sup; end if;
+  for b in select bl.id, bl.no, bl.supplier, bl.cheque_id, bb.balance from public.bills bl join private.bill_bal bb on bb.id = bl.id
+           where bl.id = any(v_ids) order by bl.date, bl.id for update of bl loop
+    if private.canon_name('supplier', b.supplier) <> v_sup then raise exception 'Bill % does not belong to %.', b.no, v_sup; end if;
+    if b.balance <= 0.005 then raise exception 'Bill % is already settled.', b.no; end if;
+    if b.cheque_id is not null and exists (select 1 from public.cheques c where c.id = b.cheque_id and c.voided_at is null and c.cleared_on is null) then
+      raise exception 'Bill % is already on a cheque.', b.no; end if;
+    v_total := v_total + b.balance; v_nos := v_nos || case when v_nos = '' then '' else ', ' end || b.no; v_n := v_n + 1;
+  end loop;
+  if v_n <> cardinality(v_ids) then raise exception 'A bill was not found.'; end if;
+  insert into public.cheques(supplier, no, date, amount, note, created_by) values (v_sup, trim(p_no), p_date, round(v_total, 2), coalesce(trim(p_note), ''), auth.uid()) returning id into v_id;
+  update public.bills set cheque_id = v_id, pdc_date = p_date where id = any(v_ids);
+  perform private.log_activity('Cheque issued', 'Post-dated cheque ' || trim(p_no) || ' to ' || v_sup || ' dated ' || p_date || ' for bill(s) ' || v_nos || case when coalesce(trim(p_note), '') <> '' then '. ' || trim(p_note) else '' end, v_total);
+  return v_id;
+end $$;
+
+-- The cheque has been cashed: pay every bill on it in full from the bank.
+create or replace function public.clear_cheque(p_id bigint, p_date date) returns bigint
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare c public.cheques; v_lines jsonb; v_mid bigint; v_date date := coalesce(p_date, private.shop_today());
+begin
+  perform private.require_owner();
+  select * into c from public.cheques where id = p_id for update;
+  if not found or c.voided_at is not null then raise exception 'Cheque not found.'; end if;
+  if c.cleared_on is not null then raise exception 'This cheque is already marked as cleared.'; end if;
+  if v_date > private.shop_today() then raise exception 'The clearing date cannot be in the future.'; end if;
+  select jsonb_agg(jsonb_build_object('id', bl.id, 'amount', bb.balance)) into v_lines
+    from public.bills bl join private.bill_bal bb on bb.id = bl.id where bl.cheque_id = c.id and bb.balance > 0.005;
+  if v_lines is null then raise exception 'There is nothing left to pay on this cheque.'; end if;
+  v_mid := private.do_pay(v_date, c.supplier, 'bank', v_lines, 'Cheque');
+  update public.movements set note = 'Cheque ' || c.no || ' to ' || c.supplier || ' cleared' where id = v_mid;
+  update public.cheques set cleared_on = v_date where id = c.id;
+  perform private.log_activity('Cheque cleared', 'Cheque ' || c.no || ' to ' || c.supplier || ' cleared on ' || v_date, c.amount);
+  return v_mid;
+end $$;
+
+-- Written by mistake or replaced: the bills go back to their normal due dates.
+create or replace function public.cancel_cheque(p_id bigint, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare c public.cheques;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason.'; end if;
+  select * into c from public.cheques where id = p_id for update;
+  if not found or c.voided_at is not null then raise exception 'Cheque not found.'; end if;
+  if c.cleared_on is not null then raise exception 'This cheque has cleared. Reverse the payment instead.'; end if;
+  update public.bills set cheque_id = null, pdc_date = null where cheque_id = c.id;
+  update public.cheques set voided_at = now(), void_reason = trim(p_reason) where id = c.id;
+  perform private.log_activity('Cheque cancelled', 'Cheque ' || c.no || ' to ' || c.supplier || ' cancelled. Reason: ' || trim(p_reason), c.amount);
+end $$;
+
+-- ==================== v11: edit a supplier bill (owner only, reason required, logged) ====================
+create or replace function public.edit_bill(
+  p_id bigint, p_supplier text, p_amount numeric, p_discount numeric, p_terms int, p_supplier_inv text, p_remarks text, p_reason text
+) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare b public.bills; v_paid numeric; v_amt numeric := round(p_amount, 2); v_disc numeric := round(coalesce(p_discount, 0), 2);
+        v_name text := private.canon_name('supplier', p_supplier); v_terms int; v_before text; v_after text; v_chq text;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  select * into b from public.bills where id = p_id for update;
+  if not found then raise exception 'Bill not found.'; end if;
+  if b.voided_at is not null then raise exception 'This bill is cancelled and cannot be edited.'; end if;
+  if coalesce(trim(p_supplier), '') = '' then raise exception 'Enter the supplier name.'; end if;
+  if coalesce(v_amt, 0) <= 0 then raise exception 'Enter the bill amount.'; end if;
+  if v_disc < 0 then raise exception 'The discount cannot be negative.'; end if;
+  select coalesce(sum(amount), 0) into v_paid from public.allocations where bill_id = p_id;
+  if round(v_amt - v_disc - v_paid, 2) < -0.005 then
+    raise exception '% has already been paid on this bill. The amount after discount cannot be less than that. Reverse a payment first if it was wrong.', v_paid; end if;
+  -- a bill on a cheque that has not cleared is part of that cheque's total, so its money fields stay as they are
+  select c.no into v_chq from public.cheques c where c.id = b.cheque_id and c.voided_at is null and c.cleared_on is null;
+  if v_chq is not null and (v_amt <> b.amount or v_disc <> b.discount or private.canon_name('supplier', b.supplier) <> v_name) then
+    raise exception 'This bill is on cheque %. Cancel that cheque first to change the amount, discount or supplier.', v_chq; end if;
+  v_terms := coalesce(p_terms, b.terms, 0);
+  v_before := b.supplier || ', ' || b.amount || ' less ' || b.discount || ' discount, ' || b.terms || ' days, supplier inv "' || b.supplier_inv || '"';
+  v_after  := v_name || ', ' || v_amt || ' less ' || v_disc || ' discount, ' || v_terms || ' days, supplier inv "' || coalesce(trim(p_supplier_inv), '') || '"';
+  update public.bills set supplier = v_name, amount = v_amt, discount = v_disc, terms = v_terms,
+         supplier_inv = coalesce(trim(p_supplier_inv), ''), remarks = coalesce(p_remarks, ''),
+         discount_date = case when v_disc <= 0 then null when v_disc is distinct from b.discount then private.shop_today() else b.discount_date end
+   where id = p_id;
+  perform private.log_activity('Bill edited', 'Bill ' || b.no || ': was ' || v_before || '; now ' || v_after || '. Reason: ' || trim(p_reason), v_amt);
+end $$;
+
+-- ==================== v12: edit and delete everywhere (owners everything, accountant the sales side of today) ====================
+alter table public.loans add column if not exists voided_at timestamptz;
+alter table public.loans add column if not exists void_reason text;
+
+-- Owners may change anything. The accountant may change only sales entered today.
+create or replace function private.sale_side_ok(p_date date) returns void language plpgsql as $$
+begin
+  if private.my_role() = 'owner' then return; end if;
+  if private.my_role() is null then raise exception 'Not signed in.'; end if;
+  if p_date is distinct from private.shop_today() then raise exception 'The accountant can change only sales entered today. Ask an owner.'; end if;
+end $$;
+
+create or replace function public.edit_invoice(
+  p_id bigint, p_customer text, p_amount numeric, p_discount numeric, p_terms int, p_remarks text, p_reason text
+) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare i public.invoices; v_paid numeric; v_amt numeric := round(p_amount, 2); v_disc numeric := round(coalesce(p_discount, 0), 2);
+        v_name text := private.canon_name('customer', p_customer); v_bal numeric; v_type text; v_terms int; v_before text; v_after text;
+begin
+  perform private.require_user();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  select * into i from public.invoices where id = p_id for update;
+  if not found then raise exception 'Invoice not found.'; end if;
+  perform private.sale_side_ok(i.date);
+  if i.voided_at is not null then raise exception 'This sale is cancelled and cannot be edited.'; end if;
+  if exists (select 1 from public.closed_days where date = i.date) then raise exception 'That day (%) is closed. Reopen it first to edit this sale.', i.date; end if;
+  if coalesce(v_amt, 0) <= 0 then raise exception 'Enter the sale amount.'; end if;
+  if v_disc < 0 then raise exception 'The discount cannot be negative.'; end if;
+  select coalesce(sum(amount), 0) into v_paid from public.allocations where invoice_id = p_id;
+  v_bal := round(v_amt - v_disc - v_paid, 2);
+  if v_bal < -0.005 then
+    raise exception '% has already been received on this sale. The amount after discount cannot be less than that. Reverse a payment first if it was wrong.', v_paid; end if;
+  v_type := i.type; v_terms := coalesce(p_terms, i.terms, 0);
+  if v_bal > 0.005 then
+    if v_name = 'Cash customer' then raise exception 'Enter the customer''s name. A sale that is not paid in full is followed up by name.'; end if;
+    v_type := 'Credit';
+  end if;
+  if v_type <> 'Credit' then v_terms := 0; end if;
+  v_before := i.customer || ', ' || i.amount || ' less ' || i.discount || ' discount, ' || i.terms || ' days';
+  v_after  := v_name || ', ' || v_amt || ' less ' || v_disc || ' discount, ' || v_terms || ' days';
+  update public.invoices set customer = v_name, amount = v_amt, discount = v_disc, type = v_type, terms = v_terms,
+         remarks = coalesce(p_remarks, ''),
+         discount_date = case when v_disc <= 0 then null when v_disc is distinct from i.discount then private.shop_today() else i.discount_date end
+   where id = p_id;
+  perform private.log_activity('Sale edited', 'Invoice ' || i.no || ': was ' || v_before || '; now ' || v_after || '. Reason: ' || trim(p_reason), v_amt);
+end $$;
+
+create or replace function public.void_sale(p_id bigint, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare i public.invoices; r record;
+begin
+  perform private.require_user();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for cancelling this sale.'; end if;
+  select * into i from public.invoices where id = p_id for update;
+  if not found then raise exception 'Invoice not found.'; end if;
+  perform private.sale_side_ok(i.date);
+  if i.voided_at is not null then raise exception 'This sale is already cancelled.'; end if;
+  if exists (select 1 from public.allocations a where a.invoice_id = p_id and exists (select 1 from public.allocations o where o.movement_id = a.movement_id and o.invoice_id is distinct from p_id)) then
+    raise exception 'A payment on this sale also settled other invoices. Reverse that payment first, then cancel the sale.'; end if;
+  for r in select distinct movement_id from public.allocations where invoice_id = p_id loop
+    perform private.do_reverse(r.movement_id, 'Sale ' || i.no || ' cancelled: ' || trim(p_reason));
+  end loop;
+  update public.invoices set voided_at = now(), void_reason = trim(p_reason) where id = p_id;
+  perform private.log_activity('Sale cancelled', 'Invoice ' || i.no || ', ' || i.customer || '. Reason: ' || trim(p_reason), i.amount);
+end $$;
+
+-- Delete an entry. Owners: any entry. The accountant: customer payments entered today.
+create or replace function public.reverse_entry(p_id bigint, p_reason text) returns bigint
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare m public.movements;
+begin
+  perform private.require_user();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for deleting this entry.'; end if;
+  if private.my_role() <> 'owner' then
+    select * into m from public.movements where id = p_id;
+    if not found or m.kind <> 'receipt' or m.from_acct <> 'customer' or m.date <> private.shop_today() then
+      raise exception 'The accountant can delete only customer payments entered today. Ask an owner.'; end if;
+  end if;
+  return private.do_reverse(p_id, p_reason);
+end $$;
+
+-- Edit an entry: date, amount, note, category, where the money came from or went to, bank method.
+create or replace function public.edit_entry(
+  p_id bigint, p_date date, p_amount numeric, p_note text, p_category text, p_account text, p_method text, p_reason text
+) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare m public.movements; v_amt numeric := round(p_amount, 2); v_from text; v_to text; v_n int; v_a public.allocations; v_bal numeric;
+        v_cat text; v_method text; v_note text; a text; v_before text; v_after text;
+begin
+  perform private.require_user();
+  perform pg_advisory_xact_lock(727001);
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  select * into m from public.movements where id = p_id for update;
+  if not found then raise exception 'Entry not found.'; end if;
+  if m.kind not in ('receipt','payment','expense','take','deposit','return','spend','withdraw','bank_in','bank_out','loan') then
+    raise exception 'This kind of entry cannot be edited. Delete it and enter it again.'; end if;
+  if m.reversal_of is not null or exists (select 1 from public.movements r where r.reversal_of = m.id) then raise exception 'This entry was already deleted.'; end if;
+  if private.my_role() <> 'owner' then
+    if m.kind <> 'receipt' or m.from_acct <> 'customer' or m.date <> private.shop_today() or p_date is distinct from private.shop_today() then
+      raise exception 'The accountant can change only customer payments entered today. Ask an owner.'; end if;
+  end if;
+  if v_amt is null or v_amt <= 0 then raise exception 'Enter an amount above zero.'; end if;
+  if p_date is null then raise exception 'Pick a date.'; end if;
+  if p_date > private.shop_today() then raise exception 'The date cannot be in the future.'; end if;
+  v_from := m.from_acct; v_to := m.to_acct;
+  if coalesce(p_account, '') <> '' then
+    if m.kind in ('expense','payment') and m.from_acct in ('till','bank','ownerA','ownerB') then
+      if p_account not in ('till','bank','ownerA','ownerB') then raise exception 'Choose where the money came from.'; end if;
+      v_from := p_account;
+    elsif m.kind = 'receipt' and m.to_acct in ('till','bank') then
+      if p_account not in ('till','bank') then raise exception 'Choose where the money was received.'; end if;
+      v_to := p_account;
+    end if;
+  end if;
+  if (m.from_acct = 'till' or m.to_acct = 'till') and exists (select 1 from public.closed_days where date = m.date) then
+    raise exception 'The day of this entry (%) is closed. An owner must reopen it first.', m.date; end if;
+  if (v_from = 'till' or v_to = 'till') and exists (select 1 from public.closed_days where date = p_date) then
+    raise exception 'The new date (%) is closed. An owner must reopen it first.', p_date; end if;
+  if v_amt <> m.amount then
+    if m.kind = 'loan' then raise exception 'A loan repayment follows the loan. Delete it and enter it again, or edit the loan.'; end if;
+    select count(*) into v_n from public.allocations where movement_id = m.id;
+    if v_n > 1 then raise exception 'This payment settled several invoices or bills, so its amount cannot be changed. Delete it and enter it again.'; end if;
+    if v_n = 1 then
+      select * into v_a from public.allocations where movement_id = m.id;
+      if v_a.invoice_id is not null then select balance into v_bal from private.invoice_bal where id = v_a.invoice_id;
+      else select balance into v_bal from private.bill_bal where id = v_a.bill_id; end if;
+      if round(v_bal + v_a.amount - v_amt, 2) < -0.005 then
+        raise exception 'That is % more than the % still needs. The most this payment can be is %.', to_char(round(v_amt - v_a.amount - v_bal, 2), 'FM999,999,990.00'),
+          case when v_a.invoice_id is not null then 'invoice' else 'bill' end, to_char(round(v_bal + v_a.amount, 2), 'FM999,999,990.00'); end if;
+      update public.allocations set amount = v_amt where id = v_a.id;
+    end if;
+  end if;
+  v_cat := case when m.kind in ('expense','spend') and p_category in ('Direct','Indirect','Miscellaneous','Daily') then p_category else m.category end;
+  v_note := coalesce(nullif(trim(p_note), ''), m.note);
+  v_method := case when v_from = 'bank' or v_to = 'bank' then coalesce(nullif(p_method, ''), m.method) else null end;
+  if v_method is not null and v_method not in ('Transfer','Cheque','POS') then raise exception 'Choose transfer, cheque or card.'; end if;
+  v_before := m.date || ', ' || m.amount || ', ' || m.from_acct || ' to ' || m.to_acct || ', "' || m.note || '"';
+  v_after  := p_date || ', ' || v_amt || ', ' || v_from || ' to ' || v_to || ', "' || v_note || '"';
+  update public.movements set date = p_date, amount = v_amt, from_acct = v_from, to_acct = v_to, note = v_note, category = v_cat, method = v_method where id = p_id;
+  update public.loan_payments set date = p_date where movement_id = p_id;
+  for a in select distinct x from unnest(array[m.from_acct, m.to_acct, v_from, v_to]) x where x in ('till','ownerA','ownerB','bank') loop
+    if private.acct_balance(a) < -0.005 then
+      raise exception '% would go below zero with this change.', case a when 'till' then 'The shop till' when 'ownerA' then 'Yusuf' when 'ownerB' then 'Hunaid' else 'The bank' end; end if;
+  end loop;
+  perform private.log_activity('Entry edited', m.kind || ': was ' || v_before || '; now ' || v_after || '. Reason: ' || trim(p_reason), v_amt);
+end $$;
+
+-- Delete a whole loan: every repayment and the money received are reversed, then the loan is removed from the screens.
+create or replace function public.delete_loan(p_id bigint, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare l public.loans; r record; v_new bigint;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for deleting this loan.'; end if;
+  select * into l from public.loans where id = p_id for update;
+  if not found then raise exception 'Loan not found.'; end if;
+  if l.voided_at is not null then raise exception 'This loan is already deleted.'; end if;
+  for r in select * from public.movements m where m.ref_loan = p_id and m.reversal_of is null and m.kind in ('loan','loan_in')
+             and not exists (select 1 from public.movements x where x.reversal_of = m.id) order by m.id desc loop
+    if r.kind = 'loan_in' then
+      v_new := private.add_movement(r.date, r.to_acct, r.from_acct, r.amount, 'reversal', 'Loan from ' || l.lender || ' deleted: ' || trim(p_reason), null, r.method, null, p_id);
+      update public.movements set reversal_of = r.id where id = v_new;
+    else
+      perform private.do_reverse(r.id, 'Loan from ' || l.lender || ' deleted: ' || trim(p_reason));
+    end if;
+  end loop;
+  delete from public.loan_payments where loan_id = p_id;
+  update public.loans set voided_at = now(), void_reason = trim(p_reason) where id = p_id;
+  perform private.log_activity('Loan deleted', l.lender || ', ' || l.principal || '. Reason: ' || trim(p_reason), l.principal);
+end $$;
+
+-- Edit a loan's terms. The amount received and the date received are fixed (delete the loan and enter it again to change those).
+create or replace function public.edit_loan(
+  p_id bigint, p_lender text, p_installment numeric, p_term int, p_first_due date, p_lump_due date, p_contingent numeric, p_repaid_before numeric, p_reason text
+) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare l public.loans; v_paid int;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  if coalesce(trim(p_lender), '') = '' then raise exception 'Enter the lender.'; end if;
+  select * into l from public.loans where id = p_id for update;
+  if not found then raise exception 'Loan not found.'; end if;
+  if l.voided_at is not null then raise exception 'This loan is deleted.'; end if;
+  if l.kind = 'installment' then
+    select coalesce(max(n), 0) into v_paid from public.loan_payments where loan_id = p_id;
+    if coalesce(p_installment, 0) <= 0 or coalesce(p_term, 0) < greatest(v_paid, 1) or p_first_due is null then
+      raise exception 'Enter the installment, the number of installments (at least the % already paid) and the first due date.', v_paid; end if;
+    update public.loans set lender = trim(p_lender), installment = round(p_installment, 2), term = p_term, first_due = p_first_due,
+           contingent = greatest(round(coalesce(p_contingent, 0), 2), 0) where id = p_id;
+  else
+    if p_lump_due is null then raise exception 'Enter the repayment due date.'; end if;
+    if round(coalesce(p_repaid_before, 0), 2) < 0 or round(coalesce(p_repaid_before, 0), 2) > l.principal then raise exception 'The amount repaid before cannot be more than the loan.'; end if;
+    update public.loans set lender = trim(p_lender), lump_due = p_lump_due, first_due = p_lump_due, repaid_before = round(coalesce(p_repaid_before, 0), 2),
+           contingent = greatest(round(coalesce(p_contingent, 0), 2), 0) where id = p_id;
+  end if;
+  perform private.log_activity('Loan edited', 'Loan from ' || l.lender || ' (' || l.principal || '). Reason: ' || trim(p_reason), l.principal);
+end $$;
+
+-- Edit a cheque that has not cleared: its number, date and remarks. The bills on it follow the new date.
+create or replace function public.edit_cheque(p_id bigint, p_no text, p_date date, p_note text, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare c public.cheques;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  select * into c from public.cheques where id = p_id for update;
+  if not found then raise exception 'Cheque not found.'; end if;
+  if c.voided_at is not null then raise exception 'This cheque is cancelled.'; end if;
+  if c.cleared_on is not null then raise exception 'This cheque has already cleared. Delete the payment instead.'; end if;
+  if coalesce(trim(p_no), '') = '' then raise exception 'Enter the cheque number.'; end if;
+  if p_date is null or p_date <= private.shop_today() then raise exception 'A cheque still waiting to clear needs a future date.'; end if;
+  if exists (select 1 from public.cheques x where x.id <> p_id and x.voided_at is null and lower(trim(x.supplier)) = lower(trim(c.supplier)) and lower(trim(x.no)) = lower(trim(p_no))) then
+    raise exception 'Cheque % for this supplier is already recorded.', trim(p_no); end if;
+  update public.cheques set no = trim(p_no), date = p_date, note = coalesce(p_note, '') where id = p_id;
+  update public.bills set pdc_date = p_date where cheque_id = p_id and voided_at is null;
+  perform private.log_activity('Cheque edited', 'Cheque ' || c.no || ' to ' || c.supplier || ': now ' || trim(p_no) || ' dated ' || p_date || '. Reason: ' || trim(p_reason), c.amount);
+end $$;
+
+-- ==================== v13: record cheques issued in the past; cheque number and date on a bill ====================
+alter table public.bills add column if not exists cheque_no text;
+
+create or replace function public.issue_cheque(p_supplier text, p_bill_ids jsonb, p_no text, p_date date, p_note text)
+returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare b record; v_sup text := private.canon_name('supplier', p_supplier); v_total numeric := 0; v_nos text := ''; v_id bigint; v_n int := 0; v_ids bigint[];
+begin
+  perform private.require_owner();
+  select coalesce(array_agg(distinct value::bigint), '{}') into v_ids from jsonb_array_elements_text(coalesce(p_bill_ids, '[]'::jsonb));
+  if coalesce(trim(p_no), '') = '' then raise exception 'Enter the cheque number.'; end if;
+  if p_date is null then raise exception 'Enter the cheque date.'; end if;
+  if cardinality(v_ids) = 0 then raise exception 'Choose the bills this cheque is for.'; end if;
+  if exists (select 1 from public.cheques where supplier = v_sup and no = trim(p_no) and voided_at is null) then
+    raise exception 'Cheque % to % is already recorded.', trim(p_no), v_sup; end if;
+  for b in select bl.id, bl.no, bl.supplier, bl.cheque_id, bb.balance from public.bills bl join private.bill_bal bb on bb.id = bl.id
+           where bl.id = any(v_ids) order by bl.date, bl.id for update of bl loop
+    if private.canon_name('supplier', b.supplier) <> v_sup then raise exception 'Bill % does not belong to %.', b.no, v_sup; end if;
+    if b.balance <= 0.005 then raise exception 'Bill % is already settled.', b.no; end if;
+    if b.cheque_id is not null and exists (select 1 from public.cheques c where c.id = b.cheque_id and c.voided_at is null and c.cleared_on is null) then
+      raise exception 'Bill % is already on a cheque.', b.no; end if;
+    v_total := v_total + b.balance; v_nos := v_nos || case when v_nos = '' then '' else ', ' end || b.no; v_n := v_n + 1;
+  end loop;
+  if v_n <> cardinality(v_ids) then raise exception 'A bill was not found.'; end if;
+  insert into public.cheques(supplier, no, date, amount, note, created_by) values (v_sup, trim(p_no), p_date, round(v_total, 2), coalesce(trim(p_note), ''), auth.uid()) returning id into v_id;
+  update public.bills set cheque_id = v_id, pdc_date = p_date where id = any(v_ids);
+  perform private.log_activity('Cheque issued', 'Post-dated cheque ' || trim(p_no) || ' to ' || v_sup || ' dated ' || p_date || ' for bill(s) ' || v_nos || case when coalesce(trim(p_note), '') <> '' then '. ' || trim(p_note) else '' end, v_total);
+  return v_id;
+end $$;
+
+create or replace function public.edit_cheque(p_id bigint, p_no text, p_date date, p_note text, p_reason text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare c public.cheques;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  select * into c from public.cheques where id = p_id for update;
+  if not found then raise exception 'Cheque not found.'; end if;
+  if c.voided_at is not null then raise exception 'This cheque is cancelled.'; end if;
+  if c.cleared_on is not null then raise exception 'This cheque has already cleared. Delete the payment instead.'; end if;
+  if coalesce(trim(p_no), '') = '' then raise exception 'Enter the cheque number.'; end if;
+  if p_date is null then raise exception 'Enter the cheque date.'; end if;
+  if exists (select 1 from public.cheques x where x.id <> p_id and x.voided_at is null and lower(trim(x.supplier)) = lower(trim(c.supplier)) and lower(trim(x.no)) = lower(trim(p_no))) then
+    raise exception 'Cheque % for this supplier is already recorded.', trim(p_no); end if;
+  update public.cheques set no = trim(p_no), date = p_date, note = coalesce(p_note, '') where id = p_id;
+  update public.bills set pdc_date = p_date where cheque_id = p_id and voided_at is null;
+  perform private.log_activity('Cheque edited', 'Cheque ' || c.no || ' to ' || c.supplier || ': now ' || trim(p_no) || ' dated ' || p_date || '. Reason: ' || trim(p_reason), c.amount);
+end $$;
+
+drop function if exists public.edit_bill(bigint, text, numeric, numeric, int, text, text, text);
+create or replace function public.edit_bill(
+  p_id bigint, p_supplier text, p_amount numeric, p_discount numeric, p_terms int, p_supplier_inv text, p_remarks text, p_reason text,
+  p_cheque_no text, p_pdc_date date
+) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare b public.bills; v_paid numeric; v_pdc date; v_cno text; v_rec boolean; v_amt numeric := round(p_amount, 2); v_disc numeric := round(coalesce(p_discount, 0), 2);
+        v_name text := private.canon_name('supplier', p_supplier); v_terms int; v_before text; v_after text; v_chq text;
+begin
+  perform private.require_owner();
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Enter the reason for the change.'; end if;
+  select * into b from public.bills where id = p_id for update;
+  if not found then raise exception 'Bill not found.'; end if;
+  if b.voided_at is not null then raise exception 'This bill is cancelled and cannot be edited.'; end if;
+  if coalesce(trim(p_supplier), '') = '' then raise exception 'Enter the supplier name.'; end if;
+  if coalesce(v_amt, 0) <= 0 then raise exception 'Enter the bill amount.'; end if;
+  if v_disc < 0 then raise exception 'The discount cannot be negative.'; end if;
+  select coalesce(sum(amount), 0) into v_paid from public.allocations where bill_id = p_id;
+  if round(v_amt - v_disc - v_paid, 2) < -0.005 then
+    raise exception '% has already been paid on this bill. The amount after discount cannot be less than that. Reverse a payment first if it was wrong.', v_paid; end if;
+  -- a bill on a cheque that has not cleared is part of that cheque's total, so its money fields stay as they are
+  select c.no into v_chq from public.cheques c where c.id = b.cheque_id and c.voided_at is null and c.cleared_on is null;
+  if v_chq is not null and (v_amt <> b.amount or v_disc <> b.discount or private.canon_name('supplier', b.supplier) <> v_name) then
+    raise exception 'This bill is on cheque %. Cancel that cheque first to change the amount, discount or supplier.', v_chq; end if;
+  v_rec := exists (select 1 from public.cheques c where c.id = b.cheque_id and c.voided_at is null);
+  if v_rec then
+    if p_pdc_date is distinct from b.pdc_date then raise exception 'This bill is on a cheque record. Use Edit on that cheque to change its date.'; end if;
+    v_pdc := b.pdc_date; v_cno := b.cheque_no;
+  else
+    v_cno := nullif(trim(coalesce(p_cheque_no, '')), ''); v_pdc := p_pdc_date;
+    if v_cno is not null and v_pdc is null then raise exception 'Enter the cheque date as well as the cheque number.'; end if;
+  end if;
+  v_terms := coalesce(p_terms, b.terms, 0);
+  v_before := b.supplier || ', ' || b.amount || ' less ' || b.discount || ' discount, ' || b.terms || ' days, supplier inv "' || b.supplier_inv || '"';
+  v_after  := v_name || ', ' || v_amt || ' less ' || v_disc || ' discount, ' || v_terms || ' days, supplier inv "' || coalesce(trim(p_supplier_inv), '') || '"' || case when v_pdc is distinct from b.pdc_date or v_cno is distinct from b.cheque_no then ', cheque ' || coalesce(v_cno, '-') || ' dated ' || coalesce(v_pdc::text, '-') else '' end;
+  update public.bills set supplier = v_name, amount = v_amt, discount = v_disc, terms = v_terms,
+         supplier_inv = coalesce(trim(p_supplier_inv), ''), remarks = coalesce(p_remarks, ''), pdc_date = v_pdc, cheque_no = v_cno,
+         discount_date = case when v_disc <= 0 then null when v_disc is distinct from b.discount then private.shop_today() else b.discount_date end
+   where id = p_id;
+  perform private.log_activity('Bill edited', 'Bill ' || b.no || ': was ' || v_before || '; now ' || v_after || '. Reason: ' || trim(p_reason), v_amt);
+end $$;
+
+-- Mark a cheque as cleared. p_bank = true: the money leaves the bank now. p_bank = false: the cheque was cashed before the bank
+-- balance was entered in Setup, so it only settles the bills and the bank balance is not changed (shown as an "earlier payment").
+drop function if exists public.clear_cheque(bigint, date);
+create or replace function public.clear_cheque(p_id bigint, p_date date, p_bank boolean default true) returns bigint
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare c public.cheques; v_lines jsonb; v_mid bigint; v_date date := coalesce(p_date, private.shop_today()); r record; v_by text;
+begin
+  perform private.require_owner();
+  perform pg_advisory_xact_lock(727001);
+  select * into c from public.cheques where id = p_id for update;
+  if not found or c.voided_at is not null then raise exception 'Cheque not found.'; end if;
+  if c.cleared_on is not null then raise exception 'This cheque is already marked as cleared.'; end if;
+  if v_date > private.shop_today() then raise exception 'The clearing date cannot be in the future.'; end if;
+  select jsonb_agg(jsonb_build_object('id', bl.id, 'amount', bb.balance)) into v_lines
+    from public.bills bl join private.bill_bal bb on bb.id = bl.id where bl.cheque_id = c.id and bb.balance > 0.005;
+  if v_lines is null then raise exception 'There is nothing left to pay on this cheque.'; end if;
+  if coalesce(p_bank, true) then
+    v_mid := private.do_pay(v_date, c.supplier, 'bank', v_lines, 'Cheque');
+    update public.movements set note = 'Cheque ' || c.no || ' to ' || c.supplier || ' cleared' where id = v_mid;
+  else
+    select name into v_by from public.profiles where id = auth.uid();
+    for r in select (x->>'id')::bigint as id, (x->>'amount')::numeric as amount from jsonb_array_elements(v_lines) x loop
+      insert into public.movements(date, from_acct, to_acct, amount, kind, note, method, by_name, created_by)
+      values (v_date, 'other', 'supplier', r.amount, 'import', 'Cheque ' || c.no || ' to ' || c.supplier || ' (cashed before the bank balance was entered)', 'Cheque', coalesce(v_by, ''), auth.uid())
+      returning id into v_mid;
+      insert into public.allocations(movement_id, bill_id, amount) values (v_mid, r.id, r.amount);
+    end loop;
+  end if;
+  update public.cheques set cleared_on = v_date where id = c.id;
+  perform private.log_activity('Cheque cleared', 'Cheque ' || c.no || ' to ' || c.supplier || ' cleared on ' || v_date || case when coalesce(p_bank, true) then '' else ' (earlier payment, bank balance not changed)' end, c.amount);
+  return v_mid;
 end $$;
 
 revoke all on all tables in schema public from anon, authenticated;

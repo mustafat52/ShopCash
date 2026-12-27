@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions, allocateOldestFirst, nextBillNo } from '../lib/data'
 import { billsView, balance, searchTotals, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate, round2, addDays } from '../lib/dates'
-import { Card, Field, StatusPill, Tabs, Tile, useResult, Empty, ReasonDialog, ReverseLink, ExportButton } from '../components'
+import { Card, Field, StatusPill, Tabs, Tile, useResult, Empty, ReasonDialog, EntryActions, ExportButton } from '../components'
 import { DiscountCell } from './Sales'
 import { Settle } from './Settle'
 import { ChequeForm, ChequesCard, ChequeTag } from './Cheques'
@@ -102,11 +102,60 @@ export function PayBills({ s, supplier = '', title }) {
 }
 
 /** One bill in full: details, the payments made against it, and (while money is still owed) pay it or take a discount. */
+function EditBill({ s, bill, onDone }) {
+  const res = useResult()
+  const suppliers = useMemo(() => uniqueNames(s.bills.map((b) => b.supplier)), [s.bills])
+  const [f, setF] = useState({ supplier: bill.supplier, amount: String(bill.amount), discount: bill.discount ? String(bill.discount) : '', terms: String(bill.terms || 0), supplierInv: bill.supplierInv || '', remarks: bill.remarks || '', chequeNo: bill.chequeNo || '', pdcDate: bill.pdcDate || '', reason: '' })
+  const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
+  const amount = parseFloat(f.amount) || 0, discount = parseFloat(f.discount) || 0
+  const left = round2(amount - discount - bill.paid)
+  const tooLow = left < -0.005
+  const named = f.supplier.trim().length > 0
+  const matched = named ? exactName(f.supplier, suppliers) : null
+  const near = named ? similarNames(f.supplier, suppliers) : []
+  const onPending = !!bill.cheque && !bill.cheque.clearedOn
+  const moneyChanged = onPending && (amount !== bill.amount || discount !== (bill.discount || 0) || (matched || f.supplier.trim()).toLowerCase() !== bill.supplier.toLowerCase())
+  const ok = named && amount > 0 && !tooLow && !moneyChanged && f.reason.trim()
+  const save = async (e) => {
+    e.preventDefault()
+    const r = await actions.editBill({ id: bill.id, supplier: matched || f.supplier.trim(), amount, discount, terms: f.terms, supplierInv: f.supplierInv, remarks: f.remarks, chequeNo: f.chequeNo, pdcDate: f.pdcDate, reason: f.reason })
+    if (res(r, `Bill ${bill.no} updated.`)) onDone()
+  }
+  return (
+    <form className="stack" onSubmit={save} style={{ marginTop: 16, padding: 14, border: '1px solid var(--line)', borderRadius: 10 }}>
+      <h3 style={{ margin: 0, fontSize: 14 }}>Edit bill {bill.no}</h3>
+      <div className="muted small">Already paid on this bill: {money(bill.paid)}. That money stays where it was recorded. The date and bill number cannot be changed; if either is wrong, cancel the bill and enter it again.</div>
+      <div className="fgrid">
+        <Field label="Supplier" id="eb-s"><input id="eb-s" list="eb-names" autoComplete="off" value={f.supplier} onChange={(e) => set('supplier', e.target.value)} /><datalist id="eb-names">{suppliers.map((n) => <option key={n} value={n} />)}</datalist></Field>
+        <Field label="Their invoice no." id="eb-i"><input id="eb-i" autoComplete="off" value={f.supplierInv} onChange={(e) => set('supplierInv', e.target.value)} /></Field>
+        <Field label="Bill amount (AED)" id="eb-a"><input id="eb-a" inputMode="decimal" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
+        <Field label="Discount received (AED)" id="eb-d"><input id="eb-d" inputMode="decimal" value={f.discount} onChange={(e) => set('discount', e.target.value)} /></Field>
+        <Field label="Payment terms (days)" id="eb-t"><input id="eb-t" inputMode="numeric" value={f.terms} onChange={(e) => set('terms', e.target.value)} /></Field>
+        <Field label="Cheque number (PDC)" id="eb-cn"><input id="eb-cn" autoComplete="off" disabled={!!bill.cheque} value={bill.cheque ? bill.cheque.no : f.chequeNo} onChange={(e) => set('chequeNo', e.target.value)} /></Field>
+        <Field label="Cheque date (PDC)" id="eb-cd"><input id="eb-cd" type="date" disabled={!!bill.cheque} value={f.pdcDate} onChange={(e) => set('pdcDate', e.target.value)} /></Field>
+      </div>
+      {bill.cheque ? <div className="muted small">This bill is on cheque {bill.cheque.no}. To change that cheque's number, date or remarks, use Edit on the cheque (on the supplier's page or the Purchases page).</div> : <div className="muted small">A cheque date makes the bill fall due on that date. Clear both boxes to remove it.</div>}
+      <Field label="Remarks" id="eb-r"><input id="eb-r" value={f.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
+      {named && !matched && near.length > 0 && <div className="callout"><span>Did you mean {near[0]}? <button type="button" className="linkbtn" onClick={() => set('supplier', near[0])}>Use {near[0]}</button></span></div>}
+      {named && !matched && !near.length && <div className="callout"><span>{f.supplier.trim()} is not an existing supplier, so this will create a new one.</span></div>}
+      {tooLow && <div className="callout bad"><span>{money(bill.paid)} has already been paid, so the amount after discount cannot be below that. If a payment was wrong, reverse it first.</span></div>}
+      {moneyChanged && <div className="callout bad"><span>This bill is on cheque {bill.cheque.no}. Cancel that cheque first to change the amount, discount or supplier. Their invoice no., terms and remarks can still be changed.</span></div>}
+      {!tooLow && !moneyChanged && amount > 0 && <div className="muted small">After this change the bill will owe {money(Math.max(left, 0))}.</div>}
+      <Field label="Why is this being changed? (kept in the activity log)" id="eb-w"><input id="eb-w" value={f.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: wrong amount typed" /></Field>
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn" onClick={onDone}>Cancel</button>
+        <button type="submit" className="btn primary" disabled={!ok}>Save changes</button>
+      </div>
+    </form>
+  )
+}
+
 export function BillPanel({ s, id, onClose }) {
   const res = useResult()
   const bill = billsView(s).find((b) => b.id === id)
   const [f, setF] = useState({ amount: '', date: todayStr(), from: 'till', method: 'Transfer' })
   const [cancelling, setCancelling] = useState(false)
+  const [editing, setEditing] = useState(false)
   const first = useRef(null)
   useEffect(() => {
     first.current?.focus()
@@ -147,7 +196,7 @@ export function BillPanel({ s, id, onClose }) {
         {payments.length ? (
           <div className="tw"><table>
             <thead><tr><th>Date</th><th>From</th><th>By</th><th>Note</th><th className="num">Amount</th><th /></tr></thead>
-            <tbody>{payments.map(({ m, a }) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{nameOf(m.from)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td>{m.by}</td><td className="muted">{m.note}</td><td className="num">{money(a)}</td><td><ReverseLink s={s} entry={m} label="Reverse" /></td></tr>)}</tbody>
+            <tbody>{payments.map(({ m, a }) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{nameOf(m.from)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td>{m.by}</td><td className="muted">{m.note}</td><td className="num">{money(a)}</td><td><EntryActions s={s} entry={m} /></td></tr>)}</tbody>
           </table></div>
         ) : <div className="muted">Nothing paid yet.</div>}
 
@@ -175,11 +224,13 @@ export function BillPanel({ s, id, onClose }) {
             </div>
           </form>)}
           </div>
-        ) : <div className="callout" style={{ marginTop: 16 }}><span>This bill is settled, so it is locked. If it was entered by mistake, cancel it below.</span></div>}
-        {s.user?.role === 'owner' && <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
-          <button type="button" className="linkbtn" onClick={() => setCancelling(true)}>Cancel this bill (entered by mistake)</button>
+        ) : <div className="callout" style={{ marginTop: 16 }}><span>This bill is settled. An owner can still correct it with "Edit this bill", or cancel it below if it was entered by mistake.</span></div>}
+        {s.user?.role === 'owner' && editing && <EditBill s={s} bill={bill} onDone={() => setEditing(false)} />}
+        {s.user?.role === 'owner' && <div className="row" style={{ justifyContent: 'flex-end', gap: 18, marginTop: 16, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+          {!editing && <button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit this bill</button>}
+          <button type="button" className="linkbtn" onClick={() => setCancelling(true)}>Delete this bill</button>
         </div>}
-        {cancelling && <ReasonDialog title={`Cancel bill ${bill.no}?`} confirmLabel="Cancel the bill"
+        {cancelling && <ReasonDialog title={`Delete bill ${bill.no}?`} confirmLabel="Delete the bill"
           text={`The bill of ${money(bill.amount)} from ${bill.supplier} is removed from the books${payments.length ? ' and the payments made on it are reversed (the money goes back into the till or bank)' : ''}. The bill number cannot be used again.`}
           onConfirm={(reason) => actions.voidBill({ id: bill.id, reason })} onClose={() => setCancelling(false)} />}
       </div>

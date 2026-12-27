@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions, nextInvoiceNo } from '../lib/data'
 import { invoicesView, searchTotals, nameOf } from '../lib/calc'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
-import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty, ReasonDialog, ReverseLink, ExportButton } from '../components'
+import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty, ReasonDialog, EntryActions, ExportButton } from '../components'
 import { printPage, html, copyText, reminderText, isUnnamed } from '../lib/export'
 import { exactName, similarNames, uniqueNames } from '../lib/names'
 import { Settle } from './Settle'
@@ -125,9 +125,10 @@ export function printInvoice(s, inv, payments) {
 }
 
 /** One invoice in full: details, the payments received against it, and (while money is still owed) receive a payment or give a discount. */
-function EditInvoice({ s, inv, onDone }) {
+export function EditInvoice({ s, inv, onDone, customers: given }) {
   const res = useResult()
-  const customers = useMemo(() => uniqueNames(s.invoices.map((i) => i.customer).filter((c) => !isUnnamed(c))), [s.invoices])
+  const own = useMemo(() => uniqueNames((s.invoices || []).map((i) => i.customer).filter((c) => !isUnnamed(c))), [s.invoices])
+  const customers = given || own
   const [f, setF] = useState({ customer: isUnnamed(inv.customer) ? '' : inv.customer, amount: String(inv.amount), discount: inv.discount ? String(inv.discount) : '', terms: String(inv.terms || 30), remarks: inv.remarks || '', reason: '' })
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }))
   const amount = parseFloat(f.amount) || 0, discount = parseFloat(f.discount) || 0
@@ -214,7 +215,7 @@ export function InvoicePanel({ s, id, onClose }) {
         {payments.length ? (
           <div className="tw"><table>
             <thead><tr><th>Date</th><th>Into</th><th>By</th><th>Note</th><th className="num">Amount</th><th /></tr></thead>
-            <tbody>{payments.map(({ m, a }) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{nameOf(m.to)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td>{m.by}</td><td className="muted">{m.note}</td><td className="num">{money(a)}</td><td><ReverseLink s={s} entry={m} label="Reverse" /></td></tr>)}</tbody>
+            <tbody>{payments.map(({ m, a }) => <tr key={m.id}><td>{shortDate(m.date)}</td><td>{nameOf(m.to)}{m.method ? `, ${m.method.toLowerCase()}` : ''}</td><td>{m.by}</td><td className="muted">{m.note}</td><td className="num">{money(a)}</td><td><EntryActions s={s} entry={m} /></td></tr>)}</tbody>
           </table></div>
         ) : <div className="muted">Nothing received yet.</div>}
 
@@ -247,9 +248,9 @@ export function InvoicePanel({ s, id, onClose }) {
         {s.user?.role === 'owner' && editing && <EditInvoice s={s} inv={inv} onDone={() => setEditing(false)} />}
         {s.user?.role === 'owner' && <div className="row" style={{ justifyContent: 'flex-end', gap: 18, marginTop: 16, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
           {!editing && <button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit this invoice</button>}
-          <button type="button" className="linkbtn" onClick={() => setCancelling(true)}>Cancel this sale (entered by mistake)</button>
+          <button type="button" className="linkbtn" onClick={() => setCancelling(true)}>Delete this sale</button>
         </div>}
-        {cancelling && <ReasonDialog title={`Cancel invoice ${inv.no}?`} confirmLabel="Cancel the sale"
+        {cancelling && <ReasonDialog title={`Delete invoice ${inv.no}?`} confirmLabel="Delete the sale"
           text={`The sale of ${money(inv.amount)} to ${inv.customer} is removed from the books${payments.length ? ' and the payments received on it are reversed (the money goes back out of the till or bank)' : ''}. The invoice number cannot be used again.`}
           onConfirm={(reason) => actions.voidSale({ id: inv.id, reason })} onClose={() => { setCancelling(false) }} />}
       </div>
@@ -257,12 +258,12 @@ export function InvoicePanel({ s, id, onClose }) {
   )
 }
 
-export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false, onOpen }) {
+export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false, onOpen, rowActions }) {
   if (!rows.length) return <Empty>{empty}</Empty>
   return (
     <div className="tw">
       <table>
-        <thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Type</th><th className="num">Amount</th><th className="num">Received</th><th className="num">Discount</th><th className="num">Balance</th><th>Status</th><th>Remarks</th></tr></thead>
+        <thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Type</th><th className="num">Amount</th><th className="num">Received</th><th className="num">Discount</th><th className="num">Balance</th><th>Status</th><th>Remarks</th>{rowActions && <th></th>}</tr></thead>
         <tbody>
           {rows.map((i) => (
             <tr key={i.id}>
@@ -272,6 +273,7 @@ export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false, onO
               <td className="num">{canEdit ? <DiscountCell kind="invoice" item={i} /> : i.discount ? money(i.discount) : ''}</td>
               <td className="num">{money(i.balance)}</td>
               <td><StatusPill status={i.status === 'Paid' ? 'Paid' : i.status} /></td><td className="muted">{i.remarks}</td>
+              {rowActions && <td className="num">{rowActions(i)}</td>}
             </tr>
           ))}
         </tbody>
