@@ -8,7 +8,7 @@ export const configured = !!(URL && KEY)
 const sb = configured ? createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } }) : null
 const SNAP = 'shopcash-live-snapshot-v1'
 
-const empty = () => ({ v: 4, ready: false, loaded: false, stale: false, loadError: '', user: null, movements: [], invoices: [], bills: [], cheques: [], statement: [], statementOpening: 0, closedDays: {}, loans: [], actuals: {}, settings: {}, acctView: null })
+const empty = () => ({ v: 4, ready: false, loaded: false, stale: false, loadError: '', user: null, movements: [], invoices: [], bills: [], cheques: [], statement: [], statementOpening: 0, closedDays: {}, loans: [], actuals: {}, settings: {}, acctView: null, parties: [] })
 let state = empty()
 const listeners = new Set()
 const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()) }
@@ -40,6 +40,10 @@ async function loadOwner() {
   const liveBills = bills.filter((b) => !b.voided_at)
   const allocBy = {}
   for (const a of al) (allocBy[a.movement_id] ||= []).push({ type: a.invoice_id ? 'invoice' : 'bill', id: a.invoice_id || a.bill_id, amount: num(a.amount) })
+  // Party contact details. Tolerated missing so the app still loads if it is deployed
+  // before supabase/03_party_profiles.sql has been run (editing then asks for that file).
+  let parties = []
+  try { parties = await fetchAll('parties', 'name') } catch (e) { parties = [] }
   const closedDays = {}
   for (const c of cd) closedDays[c.date] = { by: c.closed_by, expected: num(c.expected), counted: num(c.counted), diff: num(c.diff), reason: c.reason, uncounted: !!c.uncounted }
   return {
@@ -57,6 +61,7 @@ async function loadOwner() {
     }),
     actuals: Object.fromEntries(actuals.map((a) => [a.month, { sales: num(a.sales), gp: num(a.gross_profit) }])),
     settings: Object.fromEntries(settings.map((x) => [x.key, x.value])),
+    parties: parties.map((p) => ({ kind: p.kind, name: p.name, phone: p.phone || '', email: p.email || '', extra: p.extra || '' })),
     acctView: null,
   }
 }
@@ -69,7 +74,7 @@ async function loadAccountant() {
       openBills: (v.openBills || []).map((b) => ({ ...b, party: b.supplier, amount: num(b.amount), discount: num(b.discount), balance: num(b.balance) })),
       suppliers: v.suppliers || [], todayLog: (v.todayLog || []).map((m) => ({ ...m, amount: num(m.amount) })) },
     invoices: v.invoices.map((i) => ({ ...i, amount: num(i.amount), paidOverride: num(i.paid), discount: num(i.discount), remarks: i.remarks || '' })),
-    movements: [], bills: [], statement: [], loans: [], statementOpening: 0,
+    movements: [], bills: [], statement: [], loans: [], statementOpening: 0, parties: [],
     closedDays: v.closed ? { [v.date]: { by: v.closed.by, expected: num(v.closed.expected), counted: num(v.closed.counted), diff: num(v.closed.diff), reason: v.closed.reason, uncounted: !!v.closed.uncounted } } : {},
   }
 }
@@ -230,6 +235,11 @@ export const actions = {
     const rows = cells(text).map((c) => ({ no: c[0], date: normDate(c[1]), supplier: c[2], amount: money(c[3]), terms: parseInt(c[4], 10) || 0, pdc: c[5] ? normDate(c[5]) : '' })).filter((r) => r.date && r.supplier && r.amount > 0)
     if (!rows.length) return { error: 'No valid lines. Use: bill no, date, supplier, amount outstanding, credit days, cheque date (optional).' }
     return rpc('import_open_bills', { p: rows })
+  },
+  async updateParty(a) {
+    const r = await rpc('update_party', { p_kind: a.kind, p_old_name: a.oldName, p_name: a.name, p_phone: a.phone || '', p_email: a.email || '', p_extra: a.extra || '' })
+    if (r && r.error && /update_party|parties|schema cache/i.test(r.error)) return { error: 'Profile details are not set up in the database yet. Run supabase/03_party_profiles.sql once in Supabase, then try again.' }
+    return r
   },
   addLoan: (a) => rpc('add_loan', { p_lender: a.lender, p_principal: a.principal || 0, p_installment: a.installment || 0, p_term: a.term || 0, p_first_due: a.firstDue || null, p_paid: a.paid || 0, p_kind: a.kind || 'installment', p_date_received: a.dateReceived || null, p_receive_to: a.receiveTo || null, p_lump_due: a.lumpDue || null, p_contingent: a.contingent || 0, p_repaid_before: a.repaidBefore || 0 }),
 }

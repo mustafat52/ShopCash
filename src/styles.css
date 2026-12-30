@@ -350,3 +350,9 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .dr-tbl td { vertical-align: middle; }
 .fgrid .span2 { grid-column: span 2; }
 @media (max-width: 640px) { .fgrid .span2 { grid-column: auto; } }
+/* customer/supplier profiles: clickable names and the details block */
+.party-name { padding: 4px 2px; margin: -4px -2px; min-height: 32px; text-align: left; }
+.party-name:hover { text-decoration-thickness: 2px; }
+.party-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 20px; min-width: 0; }
+.party-grid > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.party-val { font-weight: 600; overflow-wrap: anywhere; }

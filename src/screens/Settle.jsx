@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { todayStr, money, shortDate, round2 } from '../lib/dates'
 import { Field, StatusPill } from '../components'
 import { exactName, similarNames, normName } from '../lib/names'
+import { PartyName } from '../party'
 
 /** Money in or out against a person's open invoices or bills. The owner picks the person (or types a number), sees everything
  *  that is owed, and chooses which items this payment settles. kind: 'customer' | 'supplier'. */
@@ -98,7 +99,7 @@ export function Settle({ s, kind, items, names, children, extra, onSave, limit, 
       {party && (
         <>
           <div className="invcard">
-            <div><span className="muted small">{cust ? 'Customer' : 'Supplier'}</span><b>{party}</b></div>
+            <div><span className="muted small">{cust ? 'Customer' : 'Supplier'}</span><b><PartyName kind={kind} name={party} /></b></div>
             <div><span className="muted small">Open {word}s</span><b>{mine.length}</b></div>
             <div><span className="muted small">{cust ? 'Total owed to us' : 'Total we owe'}</span><b className={owes > 0 ? 'warnc' : ''}>{money(owes)}</b></div>
             {profileHref && !lockParty && <a className="btn sm" href={profileHref(party)}>Open {party}'s full page</a>}

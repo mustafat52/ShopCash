@@ -4,6 +4,7 @@ import { balance, bankLedger } from '../lib/calc'
 import { ChequesCard } from './Cheques'
 import { money, shortDate, round2, todayStr } from '../lib/dates'
 import { Card, Tile, Field, useResult, Empty, EntryActions, ExportButton } from '../components'
+import { PartyName } from '../party'
 
 function BankEntry() {
   const res = useResult()
@@ -59,7 +60,7 @@ function ChequesAhead({ s }) {
     <Card title="Cheques that will leave the bank" right={`${waiting.length} cheque${waiting.length === 1 ? '' : 's'} waiting`}>
       <div className="tw"><table className="dr-tbl">
         <thead><tr><th>Month</th><th className="num">Cheques</th><th>Suppliers</th><th className="num">Amount</th></tr></thead>
-        <tbody>{months.map((m) => <tr key={m.k}><td><b>{label(m.k)}</b>{m.k < t.slice(0, 7) && <span className="bad small"> overdue</span>}</td><td className="num">{m.n}</td><td className="muted">{[...m.who].join(', ')}</td><td className="num"><b>{money(m.v)}</b></td></tr>)}</tbody>
+        <tbody>{months.map((m) => <tr key={m.k}><td><b>{label(m.k)}</b>{m.k < t.slice(0, 7) && <span className="bad small"> overdue</span>}</td><td className="num">{m.n}</td><td className="muted">{[...m.who].map((n, i) => <span key={n}>{i ? ', ' : ''}<PartyName kind="supplier" name={n} /></span>)}</td><td className="num"><b>{money(m.v)}</b></td></tr>)}</tbody>
       </table></div>
     </Card>
   )

@@ -6,6 +6,7 @@ import { Card, Field, StatusPill, Tabs, KV, Tile, useResult, Empty, ReasonDialog
 import { printPage, html, copyText, reminderText, isUnnamed } from '../lib/export'
 import { exactName, similarNames, uniqueNames } from '../lib/names'
 import { Settle } from './Settle'
+import { PartyName } from '../party'
 
 export const CASH_CUSTOMER = 'Cash customer'
 
@@ -199,7 +200,7 @@ export function InvoicePanel({ s, id, onClose }) {
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal wide" role="dialog" aria-modal="true" aria-labelledby="ip-title">
         <div className="row between" style={{ alignItems: 'flex-start' }}>
-          <div><h2 id="ip-title" style={{ margin: 0 }}>Invoice {inv.no}, {inv.customer}</h2><div className="muted small">{shortDate(inv.date)} · {inv.type}{inv.type === 'Credit' ? `, ${inv.terms} days` : ''}</div></div>
+          <div><h2 id="ip-title" style={{ margin: 0 }}>Invoice {inv.no}, <PartyName kind="customer" name={inv.customer} /></h2><div className="muted small">{shortDate(inv.date)} · {inv.type}{inv.type === 'Credit' ? `, ${inv.terms} days` : ''}</div></div>
           <div className="row"><StatusPill status={inv.status} /><button type="button" className="btn sm" onClick={() => { if (!printInvoice(s, inv, payments)) res({ error: 'Your browser blocked the print window. Allow pop-ups for this site and try again.' }) }}>Print invoice</button><button type="button" className="btn sm" ref={first} onClick={onClose}>Close</button></div>
         </div>
 
@@ -267,7 +268,7 @@ export function SalesTable({ rows, empty = 'No sales yet.', canEdit = false, onO
         <tbody>
           {rows.map((i) => (
             <tr key={i.id}>
-              <td>{shortDate(i.date)}</td><td>{onOpen ? <button type="button" className="linkbtn invno" onClick={() => onOpen(i.id)} aria-label={`Open invoice ${i.no}`}>{i.no}</button> : i.no}</td><td>{i.customer}</td>
+              <td>{shortDate(i.date)}</td><td>{onOpen ? <button type="button" className="linkbtn invno" onClick={() => onOpen(i.id)} aria-label={`Open invoice ${i.no}`}>{i.no}</button> : i.no}</td><td><PartyName kind="customer" name={i.customer} /></td>
               <td>{i.type}{i.type === 'Credit' ? `, ${i.terms}d` : ''}</td>
               <td className="num">{money(i.amount)}</td><td className="num">{money(i.paid)}</td>
               <td className="num">{canEdit ? <DiscountCell kind="invoice" item={i} /> : i.discount ? money(i.discount) : ''}</td>

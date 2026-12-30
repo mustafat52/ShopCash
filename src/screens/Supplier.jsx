@@ -5,6 +5,7 @@ import { Card, Tile, StatusPill, Empty, EntryActions, ExportButton } from '../co
 import { exactName, normName, uniqueNames } from '../lib/names'
 import { BillPanel, PayBills } from './Purchases'
 import { ChequesCard, ChequeTag } from './Cheques'
+import { PartyDetails } from '../party'
 
 const dayText = (d) => (d < 0 ? `${-d} day${d === -1 ? '' : 's'} overdue` : d === 0 ? 'Due today' : `In ${d} day${d === 1 ? '' : 's'}`)
 
@@ -94,6 +95,8 @@ export default function Supplier({ s, param, go }) {
         <Tile small label="Discounts received" value={money(disc)} />
         <Tile small label="Usual terms" value={terms ? `${terms} days` : 'Immediate'} />
       </div>
+
+      <Card title="Supplier details"><PartyDetails s={s} kind="supplier" name={name} onRenamed={(n) => go('supplier/' + encodeURIComponent(n))} /></Card>
 
       {open.length > 0 && <PayBills s={s} supplier={name} title={`Pay ${name}, bill by bill`} />}
       <ChequesCard s={s} supplier={name} />

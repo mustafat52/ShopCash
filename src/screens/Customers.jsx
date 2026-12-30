@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { invoicesView, nameOf } from '../lib/calc'
 import { todayStr, diffDays, money, shortDate, showDate, round2 } from '../lib/dates'
 import { Card, Tile, StatusPill, Empty, useResult, ExportButton } from '../components'
 import { printPage, html, copyText, reminderText, isUnnamed } from '../lib/export'
 import { InvoicePanel } from './Sales'
+import { PartyName, PartyDetails } from '../party'
 
-function Statement({ s, name, all, onBack }) {
+function Statement({ s, name, all, onBack, onRenamed }) {
   const res = useResult()
   const today = todayStr()
   const shop = s.settings?.shop_name || ''
@@ -35,6 +36,7 @@ function Statement({ s, name, all, onBack }) {
   return (
     <>
       <div className="topbar"><div><h1>{isUnnamed(name) ? 'Cash customer (no name)' : name}</h1><div className="muted">Statement of account</div></div><div className="row"><button className="btn" onClick={onBack}>Back to all customers</button></div></div>
+      {!isUnnamed(name) && <Card title="Customer details"><PartyDetails s={s} kind="customer" name={name} onRenamed={onRenamed} /></Card>}
       <div className="tiles">
         <Tile kind={owed ? 'neg' : 'pos'} label="Total owed" value={money(owed)} sub={`${open.length} open invoice${open.length === 1 ? '' : 's'}`} />
         <Tile label="Overdue" value={money(overdue)} sub={overdue ? 'Needs a reminder' : 'Nothing overdue'} subClass={overdue ? 'bad' : 'ok'} />
@@ -73,12 +75,13 @@ function Statement({ s, name, all, onBack }) {
 
 const label = (n) => (isUnnamed(n) ? 'Cash customer (no name)' : n)
 
-export default function Customers({ s }) {
+export default function Customers({ s, param, go }) {
   const today = todayStr()
   const all = useMemo(() => invoicesView(s), [s])
   const [view, setView] = useState('invoice')
   const [q, setQ] = useState('')
   const [pick, setPick] = useState(null)
+  useEffect(() => { if (param) setPick(decodeURIComponent(param)) }, [param])
   const [openId, setOpenId] = useState(null)
   const [st, setSt] = useState('Open')
   const [withZero, setWithZero] = useState(false)
@@ -95,7 +98,7 @@ export default function Customers({ s }) {
     return Object.values(by).sort((a, b) => b.overdue - a.overdue || b.owed - a.owed || a.name.localeCompare(b.name))
   }, [all, today])
 
-  if (pick) return <Statement s={s} name={pick} all={all} onBack={() => setPick(null)} />
+  if (pick) return <Statement s={s} name={pick} all={all} onBack={() => (param ? go('customers') : setPick(null))} onRenamed={(n) => (param ? go('customer/' + encodeURIComponent(n)) : setPick(n))} />
 
   const match = (i) => !typed || `${i.no} ${i.customer}`.toLowerCase().includes(typed.toLowerCase())
   const FILTERS = [['Open', (i) => i.balance > 0.005], ['Overdue', (i) => i.balance > 0.005 && i.due < today], ['All invoices', () => true]]
@@ -120,7 +123,7 @@ export default function Customers({ s }) {
         </div>
         {found && (
           <div className="invcard" style={{ marginTop: 12 }}>
-            <div><span className="muted small">Invoice {found.no}, {shortDate(found.date)}</span><b>{label(found.customer)}</b></div>
+            <div><span className="muted small">Invoice {found.no}, {shortDate(found.date)}</span><b><PartyName kind="customer" name={found.customer}>{label(found.customer)}</PartyName></b></div>
             <div><span className="muted small">Amount, {found.type}</span><b>{money(found.amount)}</b></div>
             <div><span className="muted small">Received{found.discount ? ' + discount' : ''}</span><b>{money(round2(found.paid + (found.discount || 0)))}</b></div>
             <div><span className="muted small">{found.balance > 0.005 ? `Still owed, due ${shortDate(found.due)}` : 'Balance'}</span><b className={found.balance > 0.005 ? 'warnc' : 'ok'}>{found.balance > 0.005 ? money(found.balance) : 'Paid in full'}</b></div>
@@ -145,7 +148,7 @@ export default function Customers({ s }) {
                   return (
                     <tr key={i.id} className="cust-row" onClick={() => setOpenId(i.id)}>
                       <td><button type="button" className="linkbtn invno" onClick={(e) => { e.stopPropagation(); setOpenId(i.id) }} aria-label={`Open invoice ${i.no}`}>{i.no}</button></td>
-                      <td>{isUnnamed(i.customer) ? <span className="muted">No name</span> : i.customer}</td><td>{shortDate(i.date)}</td><td>{shortDate(i.due)}</td>
+                      <td>{isUnnamed(i.customer) ? <span className="muted">No name</span> : <PartyName kind="customer" name={i.customer} />}</td><td>{shortDate(i.date)}</td><td>{shortDate(i.due)}</td>
                       <td className="num">{i.balance > 0.005 ? money(i.balance) : ''}</td><td className={late > 0 ? 'bad' : 'muted'}>{late > 0 ? `${late} day${late === 1 ? '' : 's'}` : ''}</td><td><StatusPill status={i.status} /></td>
                     </tr>
                   )

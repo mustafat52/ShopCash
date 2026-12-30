@@ -5,6 +5,7 @@ import { balance, totalMoney, owedSummary, attentionItems, custodyAge, dayTill, 
 import { todayStr, addDays, diffDays, money, showDate, shortDate, monthStart, round2 } from '../lib/dates'
 import { CloseReminder, UnclosedNotice } from './DayClose'
 import { Tile, Card, Money, Field, useResult } from '../components'
+import { PartyName } from '../party'
 
 export function useDashData(s) {
   const t = todayStr()
@@ -62,19 +63,19 @@ export function Chart({ D }) {
 }
 
 export function OverdueLists({ owed }) {
-  const row = (x, who, ref) => (
+  const row = (x, who, ref, kind) => (
     <div key={x.id} className="list-row">
-      <span>{who}<br /><span className="muted small">{ref} {x.no}, {x.daysOver} days overdue</span></span>
+      <span><PartyName kind={kind} name={who} /><br /><span className="muted small">{ref} {x.no}, {x.daysOver} days overdue</span></span>
       <b className="bad num">{money(x.balance)}</b>
     </div>
   )
   return (
     <div className="cols2">
       <Card title="Customers to chase">
-        {owed.overdueInv.length ? owed.overdueInv.map((x) => row(x, x.customer, 'Invoice')) : <div className="muted">No overdue customer invoices.</div>}
+        {owed.overdueInv.length ? owed.overdueInv.map((x) => row(x, x.customer, 'Invoice', 'customer')) : <div className="muted">No overdue customer invoices.</div>}
       </Card>
       <Card title="Suppliers to pay">
-        {owed.overdueBills.length ? owed.overdueBills.map((x) => row(x, x.supplier, 'Bill')) : <div className="muted">No overdue supplier bills.</div>}
+        {owed.overdueBills.length ? owed.overdueBills.map((x) => row(x, x.supplier, 'Bill', 'supplier')) : <div className="muted">No overdue supplier bills.</div>}
       </Card>
     </div>
   )
@@ -261,7 +262,7 @@ export default function Dashboard({ s, go }) {
         <Card title="Overdue, most urgent first" right="Customers to chase and suppliers to pay">
           {overdueRows.sort((a, b) => b.daysOver - a.daysOver).slice(0, 6).map((x) => (
             <div key={x.ref + x.id} className="list-row">
-              <span>{x.who}<br /><span className="muted small">{x.ref} {x.no}, {x.daysOver} days overdue</span></span>
+              <span><PartyName kind={x.pay ? 'supplier' : 'customer'} name={x.who} /><br /><span className="muted small">{x.ref} {x.no}, {x.daysOver} days overdue</span></span>
               <span className="row" style={{ gap: 12 }}><span className={`pill ${x.pay ? 'warn' : 'bad'}`}>{x.pay ? 'We pay' : 'They pay'}</span><b className="bad num">{money(x.balance)}</b></span>
             </div>
           ))}

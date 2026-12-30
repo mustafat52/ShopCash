@@ -21,7 +21,7 @@ export function downloadCsv(name, columns, rows) {
 
 /** One file with every table, so the books can be kept or restored outside the system. */
 export function downloadBackup(s) {
-  const keep = ['invoices', 'bills', 'movements', 'statement', 'closedDays', 'loans', 'actuals', 'settings']
+  const keep = ['invoices', 'bills', 'movements', 'statement', 'closedDays', 'loans', 'actuals', 'settings', 'parties']
   const data = Object.fromEntries(keep.map((k) => [k, s[k]]))
   save(`shop-cash-backup-${stamp()}.json`, JSON.stringify({ app: 'shop-cash', saved: new Date().toISOString(), ...data }, null, 1), 'application/json')
 }

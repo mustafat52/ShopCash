@@ -3,6 +3,7 @@ import { invoicesView, billsView, balance, nameOf } from '../lib/calc'
 import { todayStr, addDays, monthStart, money, round2, shortDate, showDate } from '../lib/dates'
 import { Card, Tabs, Empty, StatusPill } from '../components'
 import { isUnnamed } from '../lib/export'
+import { PartyName } from '../party'
 
 const sum = (a, f) => round2(a.reduce((x, y) => x + f(y), 0))
 const within = (d, a, b) => d >= a && d <= b
@@ -73,7 +74,7 @@ export default function DailyReport({ s, compact = false }) {
   const allMoney = round2(acct.reduce((a, [, v]) => a + v, 0))
   const fromName = (k) => ({ till: 'Shop till', bank: 'Bank', ownerA: 'Yusuf', ownerB: 'Hunaid' }[k] || nameOf(k))
 
-  const Sup = ({ name }) => (compact ? <>{name}</> : <a className="linkbtn invno" href={'#/supplier/' + encodeURIComponent(name)}>{name}</a>)
+  const Sup = ({ name }) => <PartyName kind="supplier" name={name} />
   const Box = ({ children }) => <div className="tw dr-scroll">{children}</div>
   const totalOwedBy = sum(owedBy, (r) => r.owed), totalWeOwe = sum(weOwe, (r) => r.owed)
   const K = ({ label, value, sub, tone }) => <div className="dr-k"><span className="dr-kl">{label}</span><b className={`dr-kv ${tone || ''}`}>{value}</b>{sub && <span className="dr-ks">{sub}</span>}</div>
@@ -115,7 +116,7 @@ export default function DailyReport({ s, compact = false }) {
           <Box><table className="dr-tbl">
             <thead><tr><th>No.</th><th>Customer</th><th className="hide-sm">Type</th><th className="num">Amount</th><th className="num hide-sm">Disc.</th><th className="num">Owed</th></tr></thead>
             <tbody>{daySales.map((i) => (
-              <tr key={i.id}><td>{i.no}</td><td>{i.customer}</td><td className="hide-sm">{i.type}</td>
+              <tr key={i.id}><td>{i.no}</td><td><PartyName kind="customer" name={i.customer} /></td><td className="hide-sm">{i.type}</td>
                 <td className="num">{money(i.amount)}</td><td className="num hide-sm">{i.discount ? money(i.discount) : ''}</td>
                 <td className="num">{i.balance > 0.005 ? <b className="warnc">{money(i.balance)}</b> : <span className="ok">Paid</span>}</td></tr>))}</tbody>
             <tfoot><tr><td colSpan={2}><b>Total</b></td><td className="hide-sm"></td><td className="num"><b>{money(sum(daySales, (i) => i.amount))}</b></td><td className="num hide-sm">{money(sum(daySales, (i) => i.discount || 0))}</td><td className="num">{money(sum(daySales, (i) => Math.max(i.balance, 0)))}</td></tr></tfoot>
@@ -140,7 +141,7 @@ export default function DailyReport({ s, compact = false }) {
       {owedBy.length ? (
         <Box><table className="dr-tbl">
           <thead><tr><th>Customer</th><th className="num hide-sm">Invoices</th><th className="num">Owes</th><th className="num">Overdue</th><th className="hide-sm">Earliest due</th></tr></thead>
-          <tbody>{owedBy.map((r) => <tr key={r.name}><td>{r.name}</td><td className="num hide-sm">{r.n}</td><td className="num"><b>{money(r.owed)}</b></td><td className={`num ${r.over ? 'bad' : ''}`}>{r.over ? money(r.over) : ''}</td><td className="hide-sm">{shortDate(r.next)}</td></tr>)}</tbody>
+          <tbody>{owedBy.map((r) => <tr key={r.name}><td><PartyName kind="customer" name={r.name} /></td><td className="num hide-sm">{r.n}</td><td className="num"><b>{money(r.owed)}</b></td><td className={`num ${r.over ? 'bad' : ''}`}>{r.over ? money(r.over) : ''}</td><td className="hide-sm">{shortDate(r.next)}</td></tr>)}</tbody>
           <tfoot><tr><td><b>Total</b></td><td className="num hide-sm">{sum(owedBy, (r) => r.n)}</td><td className="num"><b>{money(totalOwedBy)}</b></td><td className="num">{money(sum(owedBy, (r) => r.over))}</td><td className="hide-sm"></td></tr></tfoot>
         </table></Box>
       ) : <Empty>No customer owes anything right now.</Empty>}

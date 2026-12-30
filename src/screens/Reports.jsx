@@ -4,6 +4,7 @@ import { actions } from '../lib/data'
 import { todayStr, monthStart, money, round2, showDate, shortDate } from '../lib/dates'
 import { Card, Tabs, Tile, Field, KV, useResult, Pill } from '../components'
 import { CATEGORIES } from './Expenses'
+import { PartyName } from '../party'
 
 const Range = ({ from, to, setFrom, setTo }) => (
   <div className="row"><input type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 150 }} /><input type="date" aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 150 }} /></div>
@@ -153,8 +154,8 @@ function Ageing({ s }) {
         <Who title="We owe suppliers" data={ab} total={totB} />
       </div>
       <div className="muted" style={{ fontSize: 13 }}>{bk ? <>Showing <b>{bk}</b>. <button className="linkbtn" onClick={() => setBk('')}>Show all ages</button></> : 'Pick an age to list the invoices and bills in it.'}</div>
-      <Card title={`Customer invoices${bk ? ', ' + bk : ''}`}>{list(inv).length === 0 ? <div className="muted">Nothing here.</div> : <div className="tw"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(inv).map((x) => <tr key={x.id}><td>{x.no}</td><td>{x.customer}</td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td><span className={`agepill ${tones[BUCKETS.indexOf(x.bucket)]}`}>{x.bucket}</span></td></tr>)}</tbody></table></div>}</Card>
-      <Card title={`Supplier bills${bk ? ', ' + bk : ''}`}>{list(bil).length === 0 ? <div className="muted">Nothing here.</div> : <div className="tw"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(bil).map((x) => <tr key={x.id}><td>{x.no}</td><td>{x.supplier}</td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td><span className={`agepill ${tones[BUCKETS.indexOf(x.bucket)]}`}>{x.bucket}</span></td></tr>)}</tbody></table></div>}</Card>
+      <Card title={`Customer invoices${bk ? ', ' + bk : ''}`}>{list(inv).length === 0 ? <div className="muted">Nothing here.</div> : <div className="tw"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(inv).map((x) => <tr key={x.id}><td>{x.no}</td><td><PartyName kind="customer" name={x.customer} /></td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td><span className={`agepill ${tones[BUCKETS.indexOf(x.bucket)]}`}>{x.bucket}</span></td></tr>)}</tbody></table></div>}</Card>
+      <Card title={`Supplier bills${bk ? ', ' + bk : ''}`}>{list(bil).length === 0 ? <div className="muted">Nothing here.</div> : <div className="tw"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Due</th><th className="num">Balance</th><th>Age</th></tr></thead><tbody>{list(bil).map((x) => <tr key={x.id}><td>{x.no}</td><td><PartyName kind="supplier" name={x.supplier} /></td><td>{showDate(x.due)}</td><td className="num">{money(x.balance)}</td><td><span className={`agepill ${tones[BUCKETS.indexOf(x.bucket)]}`}>{x.bucket}</span></td></tr>)}</tbody></table></div>}</Card>
     </>
   )
 }

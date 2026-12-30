@@ -7,6 +7,7 @@ import { DiscountCell } from './Sales'
 import { Settle } from './Settle'
 import { ChequeForm, ChequesCard, ChequeTag } from './Cheques'
 import { exactName, similarNames, uniqueNames } from '../lib/names'
+import { PartyName } from '../party'
 
 function BillForm({ s }) {
   const res = useResult()
@@ -86,7 +87,7 @@ export function PayBills({ s, supplier = '', title }) {
         <>
           {!supplier && (
             <div className="invcard" style={{ marginBottom: 12 }}>
-              <div><span className="muted small">Supplier</span><b>{picked}</b></div>
+              <div><span className="muted small">Supplier</span><b><PartyName kind="supplier" name={picked} /></b></div>
               <button type="button" className="btn sm" onClick={() => setPicked('')}>Change supplier</button>
             </div>
           )}
@@ -180,7 +181,7 @@ export function BillPanel({ s, id, onClose }) {
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal wide" role="dialog" aria-modal="true" aria-labelledby="bp-title">
         <div className="row between" style={{ alignItems: 'flex-start' }}>
-          <div><h2 id="bp-title" style={{ margin: 0 }}>Bill {bill.no}, {bill.supplier}</h2><div className="muted small">{shortDate(bill.date)}{bill.supplierInv ? ` · their invoice ${bill.supplierInv}` : ''}{bill.cheque ? ` · cheque ${bill.cheque.no} dated ${shortDate(bill.cheque.date)}${bill.cheque.clearedOn ? ', cleared' : ''}` : bill.pdcDate ? ` · cheque dated ${shortDate(bill.pdcDate)}` : ''}</div></div>
+          <div><h2 id="bp-title" style={{ margin: 0 }}>Bill {bill.no}, <PartyName kind="supplier" name={bill.supplier} /></h2><div className="muted small">{shortDate(bill.date)}{bill.supplierInv ? ` · their invoice ${bill.supplierInv}` : ''}{bill.cheque ? ` · cheque ${bill.cheque.no} dated ${shortDate(bill.cheque.date)}${bill.cheque.clearedOn ? ', cleared' : ''}` : bill.pdcDate ? ` · cheque dated ${shortDate(bill.pdcDate)}` : ''}</div></div>
           <div className="row"><StatusPill status={bill.status} /><button type="button" className="btn sm" ref={first} onClick={onClose}>Close</button></div>
         </div>
 
@@ -247,7 +248,7 @@ export function BillsTable({ rows, onOpen, empty = 'No bills.' }) {
         <tbody>
           {rows.map((b) => (
             <tr key={b.id}>
-              <td>{shortDate(b.date)}</td><td>{onOpen ? <button type="button" className="linkbtn invno" onClick={() => onOpen(b.id)} aria-label={`Open bill ${b.no}`}>{b.no}</button> : b.no}</td><td>{b.supplier}{b.pdcDate ? <div className="muted small">Cheque dated {shortDate(b.pdcDate)}</div> : null}</td>
+              <td>{shortDate(b.date)}</td><td>{onOpen ? <button type="button" className="linkbtn invno" onClick={() => onOpen(b.id)} aria-label={`Open bill ${b.no}`}>{b.no}</button> : b.no}</td><td><PartyName kind="supplier" name={b.supplier} />{b.pdcDate ? <div className="muted small">Cheque dated {shortDate(b.pdcDate)}</div> : null}</td>
               <td>{b.supplierInv}</td><td>{shortDate(b.due)}<ChequeTag b={b} /></td><td className="num">{money(b.amount)}</td><td className="num">{money(b.paid)}</td>
               <td className="num">{b.discount ? money(b.discount) : ''}</td>
               <td className="num">{money(b.balance)}</td><td><StatusPill status={b.status} /></td><td className="muted">{b.remarks}</td>

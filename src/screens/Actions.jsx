@@ -1,6 +1,7 @@
 import { actionLists } from '../lib/calc'
 import { money, round2, showDate, todayStr } from '../lib/dates'
 import { Card, Pill } from '../components'
+import { PartyName } from '../party'
 
 const sum = (rows, k = 'balance') => round2(rows.reduce((a, x) => a + (x[k] || 0), 0))
 const jump = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -32,7 +33,7 @@ const Invoices = ({ rows, kind, showOver }) => (
   <div className="tw"><table>
     <thead><tr><th>{kind === 'inv' ? 'Invoice' : 'Bill'}</th><th>{kind === 'inv' ? 'Customer' : 'Supplier'}</th><th>Due</th>{showOver && <th>How late</th>}<th className="num">Balance</th></tr></thead>
     <tbody>{rows.map((x) => (
-      <tr key={x.id}><td>{x.no}</td><td>{x.customer || x.supplier}</td><td>{showDate(x.due)}</td>
+      <tr key={x.id}><td>{x.no}</td><td><PartyName kind={kind === 'inv' ? 'customer' : 'supplier'} name={x.customer || x.supplier} /></td><td>{showDate(x.due)}</td>
         {showOver && <td><Pill kind={x.daysOver > 30 ? 'bad' : 'warn'}>{x.daysOver} day{x.daysOver === 1 ? '' : 's'}</Pill></td>}
         <td className="num"><b>{money(x.balance)}</b></td></tr>
     ))}</tbody>
@@ -74,7 +75,7 @@ export default function Actions({ s }) {
             {a.pdc.length > 0 && (
               <Section id="a-pd" tone="warn" title="Post-dated cheques clearing within 7 days" count={a.pdc.length} total={pdcTotal} cta={<a className="btn sm" href="#/bank">Open bank</a>}>
                 <div className="tw"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Clears on</th><th className="num">Amount</th></tr></thead>
-                  <tbody>{a.pdc.map((x) => <tr key={x.id}><td>{x.no}{x.cheque ? <div className="muted small">Cheque {x.cheque.no}</div> : null}</td><td>{x.supplier}</td><td>{showDate(x.pdcDate)}</td><td className="num"><b>{money(x.balance)}</b></td></tr>)}</tbody></table></div>
+                  <tbody>{a.pdc.map((x) => <tr key={x.id}><td>{x.no}{x.cheque ? <div className="muted small">Cheque {x.cheque.no}</div> : null}</td><td><PartyName kind="supplier" name={x.supplier} /></td><td>{showDate(x.pdcDate)}</td><td className="num"><b>{money(x.balance)}</b></td></tr>)}</tbody></table></div>
                 <div className="muted small" style={{ marginTop: 8 }}>Keep enough in the bank to cover these.</div>
               </Section>
             )}

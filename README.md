@@ -32,7 +32,7 @@ Never use the `service_role` key in the app.
 
 Then sign in as an owner and open **Setup** to enter the opening balances, the invoices and bills still outstanding, and what each partner already owes. Do this once. Add loans on the **Loans** screen.
 
-**Upgrading or re-running the schema:** `schema.sql` is safe to run again on an existing database. It only adds what is missing and replaces the functions.
+**Upgrading or re-running the schema:** `schema.sql` is safe to run again on an existing database. It only adds what is missing and replaces the functions. For customer/supplier profile details on an existing database, run `supabase/03_party_profiles.sql` once (or re-run the whole `schema.sql`), then deploy the app.
 
 **Sample data (optional):** `supabase/seed_demo.sql` fills an empty database with sample entries so you can look around. `supabase/wipe_demo.sql` deletes all business entries (logins and settings stay) before you load real figures. Never run the wipe on real books.
 
@@ -49,6 +49,7 @@ Open the link on the phone. Android Chrome: menu > Install app. iPhone Safari: S
 - Owner takes cash home: Cash with owners > took cash. Then deposited, returned, spent (with category) or kept. The bank side updates itself on a deposit.
 - Bank page: paste the statement, press Import and match. Unmatched lines are recorded in one click.
 - End of day: count the till. A difference needs a reason; the day then locks. An owner can reopen it.
+- Click any customer or supplier name to open their profile: phone, email and one extra field (editable on desktop; renaming updates all their invoices/bills), totals, every invoice/bill and every payment.
 
 ## Good to know
 - "Phone is view only" is a screen rule. The database does not know which device you use, so an owner logged in on a desktop browser can enter data. That is intended.

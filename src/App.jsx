@@ -21,6 +21,8 @@ import Activity from './screens/Activity'
 import Supplier from './screens/Supplier'
 import { usePwa, OfflineBar, InstallHint } from './pwa'
 import PageGuide from './guides'
+import { PartyProvider } from './party'
+import PartyProfile from './PartyProfile'
 
 const GROUPS = [
   { title: '', items: [['dashboard', 'Dashboard'], ['actions', 'Action items']] },
@@ -29,7 +31,7 @@ const GROUPS = [
   { title: 'Review', items: [['reports', 'Daily report'], ['planning', 'Planning']] },
   { title: 'Settings', items: [['setup', 'Setup'], ['activity', 'Activity log']] },
 ]
-const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, loans: Loans, reports: Reports, planning: Planning, setup: Setup, customers: Customers, activity: Activity, supplier: Supplier }
+const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, loans: Loans, reports: Reports, planning: Planning, setup: Setup, customers: Customers, customer: Customers, activity: Activity, supplier: Supplier }
 
 const useWide = () => {
   const [w, setW] = useState(() => window.innerWidth > 760)
@@ -81,7 +83,7 @@ export default function App() {
   const [fullRoute, go] = useRoute()
   const [route, ...restRoute] = fullRoute.split('/')
   const routeParam = restRoute.join('/')
-  const navKey = route === 'supplier' ? 'purchases' : route
+  const navKey = route === 'supplier' ? 'purchases' : route === 'customer' ? 'customers' : route
   const [preview, setPreview] = useState(false)
   const pwa = usePwa()
   if (!LIVE) return <NotConnected />
@@ -104,16 +106,20 @@ export default function App() {
   )
 
   if (!wide || preview) return (
-    <div className={preview && wide ? 'phone-stage' : ''}>
-      <div className={preview && wide ? 'phone-frame' : 'phone-full'}>
-        <OfflineBar online={pwa.online && !s.stale} /><Phone s={s} pwa={pwa} />
+    <PartyProvider canEdit={false}>
+      <div className={preview && wide ? 'phone-stage' : ''}>
+        <div className={preview && wide ? 'phone-frame' : 'phone-full'}>
+          <OfflineBar online={pwa.online && !s.stale} /><Phone s={s} pwa={pwa} />
+        </div>
+        {preview && wide && <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}><button className="btn dark" onClick={() => setPreview(false)}>Back to desktop view</button></div>}
       </div>
-      {preview && wide && <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}><button className="btn dark" onClick={() => setPreview(false)}>Back to desktop view</button></div>}
-    </div>
+      <PartyProfile s={s} />
+    </PartyProvider>
   )
 
   const Screen = SCREENS[route] || Dashboard
   return (
+    <PartyProvider>
     <div className="app">
       <aside className="side">
         <div className="brand">Shop Cash</div>
@@ -133,5 +139,7 @@ export default function App() {
       </aside>
       <main className="main"><OfflineBar online={pwa.online && !s.stale} /><PageGuide key={SCREENS[route] ? route : 'dashboard'} id={SCREENS[route] ? route : 'dashboard'} /><Screen s={s} go={go} param={routeParam} /></main>
     </div>
+    <PartyProfile s={s} />
+    </PartyProvider>
   )
 }
