@@ -18,7 +18,9 @@ export const useStore = () => useSyncExternalStore((cb) => { listeners.add(cb); 
 async function fetchAll(table, order) {
   const out = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from(table).select('*').order(order).range(from, from + 999)
+    let q = sb.from(table).select('*')
+    for (const o of [].concat(order)) q = q.order(o)
+    const { data, error } = await q.range(from, from + 999)
     if (error) throw error
     out.push(...data)
     if (data.length < 1000) break
@@ -240,6 +242,33 @@ export const actions = {
     const r = await rpc('update_party', { p_kind: a.kind, p_old_name: a.oldName, p_name: a.name, p_phone: a.phone || '', p_email: a.email || '', p_extra: a.extra || '' })
     if (r && r.error && /update_party|parties|schema cache/i.test(r.error)) return { error: 'Profile details are not set up in the database yet. Run supabase/03_party_profiles.sql once in Supabase, then try again.' }
     return r
+  },
+  // Data Backup (owner only): every row of every business table, fetched fresh
+  // from the database in pages of 1,000 — including cancelled/reversed records
+  // the screens hide. The accountant has no table access, and this also refuses
+  // here, so he can never export. Passwords/secrets are never in these tables;
+  // profiles are reduced to name + role by the exporter.
+  async exportAllData() {
+    if (state.user?.role !== 'owner') return { error: 'Only an owner can export the data.' }
+    if (!navigator.onLine) return { error: 'You are offline. Connect to the internet, then export.' }
+    const tables = [
+      ['profiles', 'name'], ['settings', 'key'], ['invoices', 'id'], ['bills', 'id'], ['movements', 'id'],
+      ['allocations', 'id'], ['statement_lines', 'id'], ['closed_days', 'date'], ['loans', 'id'],
+      ['loan_payments', ['loan_id', 'n']], ['partners', 'acct'], ['actuals', 'month'],
+      ['cheques', 'id'], ['activity_log', 'id'],
+    ]
+    try {
+      const out = {}
+      for (const [t, order] of tables) out[t] = await fetchAll(t, order)
+      // Party contact details: if 03_party_profiles.sql has not been run yet the
+      // table does not exist and there is nothing to lose — export the rest and
+      // let the Summary sheet say so, instead of failing the whole backup.
+      try { out.parties = await fetchAll('parties', ['kind', 'name_key']); out.partiesMissing = false }
+      catch (e) { out.parties = []; out.partiesMissing = true }
+      return { ok: true, data: out, by: state.user.name }
+    } catch (e) {
+      return { error: /fetch|network/i.test(e.message || '') ? 'No connection. Nothing was exported.' : (e.message || 'Export failed.') }
+    }
   },
   addLoan: (a) => rpc('add_loan', { p_lender: a.lender, p_principal: a.principal || 0, p_installment: a.installment || 0, p_term: a.term || 0, p_first_due: a.firstDue || null, p_paid: a.paid || 0, p_kind: a.kind || 'installment', p_date_received: a.dateReceived || null, p_receive_to: a.receiveTo || null, p_lump_due: a.lumpDue || null, p_contingent: a.contingent || 0, p_repaid_before: a.repaidBefore || 0 }),
 }

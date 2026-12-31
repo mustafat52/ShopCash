@@ -132,11 +132,10 @@ export function ReasonDialog({ title, text, confirmLabel, onConfirm, onClose }) 
 
 const NOT_REVERSIBLE = ['opening', 'adjust', 'loan_in', 'reversal']
 const EDITABLE = ['receipt', 'payment', 'expense', 'take', 'deposit', 'return', 'spend', 'withdraw', 'bank_in', 'bank_out', 'loan']
-/** Owners may change or delete anything. The accountant may change or delete a customer payment entered today. */
+/** Owners may change or delete anything. The accountant (employee) cannot edit or delete anything. */
 function canTouch(s, entry) {
   if (!entry) return false
-  if (s.user?.role === 'owner') return true
-  return s.user?.role === 'accountant' && entry.kind === 'receipt' && entry.from === 'customer' && entry.date === todayStr()
+  return s.user?.role === 'owner'
 }
 /** A small "Delete" link for a row that stands for one money entry. Nothing is erased: an opposite entry cancels it and the Activity log keeps the record. */
 export function ReverseLink({ s, entry, label = 'Delete' }) {

@@ -16,6 +16,7 @@ import Setup from './screens/Setup'
 import Daily from './screens/Daily'
 import Actions from './screens/Actions'
 import Planning from './screens/Planning'
+import DataBackup from './screens/DataBackup'
 import Customers from './screens/Customers'
 import Activity from './screens/Activity'
 import Supplier from './screens/Supplier'
@@ -28,10 +29,10 @@ const GROUPS = [
   { title: '', items: [['dashboard', 'Dashboard'], ['actions', 'Action items']] },
   { title: 'Daily work', items: [['sales', 'Sales'], ['customers', 'Customers'], ['purchases', 'Purchases'], ['expenses', 'Expenses'], ['custody', 'Cash with owners'], ['dayclose', 'Close the day']] },
   { title: 'Money', items: [['bank', 'Bank'], ['daily', 'Daily cash flow'], ['loans', 'Loans']] },
-  { title: 'Review', items: [['reports', 'Daily report'], ['planning', 'Planning']] },
+  { title: 'Review', items: [['reports', 'Daily report'], ['backup', 'Data Backup']] },
   { title: 'Settings', items: [['setup', 'Setup'], ['activity', 'Activity log']] },
 ]
-const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, loans: Loans, reports: Reports, planning: Planning, setup: Setup, customers: Customers, customer: Customers, activity: Activity, supplier: Supplier }
+const SCREENS = { dashboard: Dashboard, actions: Actions, custody: Custody, sales: Sales, purchases: Purchases, expenses: Expenses, bank: Bank, daily: Daily, dayclose: DayClose, loans: Loans, reports: Reports, planning: Planning, backup: DataBackup, setup: Setup, customers: Customers, customer: Customers, activity: Activity, supplier: Supplier }
 
 const useWide = () => {
   const [w, setW] = useState(() => window.innerWidth > 760)

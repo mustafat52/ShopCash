@@ -9,7 +9,7 @@ It needs a Supabase project to run: without the two keys the app shows a "not co
 | Yusuf / Hunaid | everything, all actions | view only (no forms) |
 | Accountant | today's sales register, shop till opening and closing totals, end of day count | same |
 
-The accountant has no access to any table. The database lets him call only three things: add a sale (today only), close today, and read the till totals. This is enforced in the database, not just hidden in the screen.
+The accountant has no access to any table. The database lets him only add new entries for today (a sale, a payment taken from a customer, an expense), close today, and read today's register and till totals. He cannot edit or delete anything — not a sale, not a payment, not any other entry — and he cannot pay a supplier; supplier payments are made by an owner only. This is enforced in the database, not just hidden in the screen; a wrong entry is corrected by an owner.
 
 ## Go live in 6 steps
 
@@ -32,7 +32,7 @@ Never use the `service_role` key in the app.
 
 Then sign in as an owner and open **Setup** to enter the opening balances, the invoices and bills still outstanding, and what each partner already owes. Do this once. Add loans on the **Loans** screen.
 
-**Upgrading or re-running the schema:** `schema.sql` is safe to run again on an existing database. It only adds what is missing and replaces the functions. For customer/supplier profile details on an existing database, run `supabase/03_party_profiles.sql` once (or re-run the whole `schema.sql`), then deploy the app.
+**Upgrading or re-running the schema:** `schema.sql` is safe to run again on an existing database. It only adds what is missing and replaces the functions. On an existing database, run the numbered upgrade files once, in order — `supabase/03_party_profiles.sql` (customer/supplier profile details), then `supabase/04_employee_restrictions.sql` (accountant cannot edit or delete anything, and cannot pay suppliers) — or re-run the whole `schema.sql`, then deploy the app.
 
 **Sample data (optional):** `supabase/seed_demo.sql` fills an empty database with sample entries so you can look around. `supabase/wipe_demo.sql` deletes all business entries (logins and settings stay) before you load real figures. Never run the wipe on real books.
 
@@ -50,6 +50,7 @@ Open the link on the phone. Android Chrome: menu > Install app. iPhone Safari: S
 - Bank page: paste the statement, press Import and match. Unmatched lines are recorded in one click.
 - End of day: count the till. A difference needs a reason; the day then locks. An owner can reopen it.
 - Click any customer or supplier name to open their profile: phone, email and one extra field (editable on desktop; renaming updates all their invoices/bills), totals, every invoice/bill and every payment.
+- **Data Backup** (owner sidebar, in place of the old Planning tab): one click exports the entire system — every table, including cancelled records — as a single Excel file, one uniformly formatted sheet per table with a Summary sheet first. Owner only; the accountant cannot see or use it. The Planning screen code and its data are kept (reachable at `#/planning`) but it no longer has a sidebar tab.
 
 ## Good to know
 - "Phone is view only" is a screen rule. The database does not know which device you use, so an owner logged in on a desktop browser can enter data. That is intended.
@@ -71,7 +72,7 @@ Open the link on the phone. Android Chrome: menu > Install app. iPhone Safari: S
 | Close the day | End of day count |
 | Loans | Loans |
 | Reports | Summary Report, Period Breakdown, Aging, Financial Position |
-| Planning | Actuals, Profit Forecast, Scenario Comparison |
+| Data Backup | Whole-system Excel export (owner only) |
 
 ## Differences from the Excel that are deliberate
 - Bank figures come from the same entries as everything else, so there is no second entry.

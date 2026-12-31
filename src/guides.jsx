@@ -72,15 +72,20 @@ export const GUIDES = {
     steps: ['Start with Assumptions: monthly sales, gross profit, growth, loan installment and other fixed costs.', 'Forecast and Scenarios recalculate from those assumptions.', 'Actual results compares what really happened with the plan.'],
     note: 'These are estimates. They do not change any real figure in the books.',
   },
+  backup: {
+    what: 'A complete copy of the entire system as one Excel file, one sheet for each part of the books, all in the same format.',
+    steps: ['Press "Export to Excel" and the file downloads straight away.', 'The first sheet, Summary, lists every sheet and how many records it holds.', 'Keep the file somewhere safe and private — it holds your full books.'],
+    note: 'Owners only. Do it at the end of each month, or before any big change.',
+  },
   setup: {
     what: 'The one-time start of the real books. Do the steps in order, once.',
     steps: ['1. Opening balances for the till, each owner and the bank.', '2 and 3. Customers who still owe you and suppliers you still owe.', '4. Loans are added on the Loans page.', 'Shop details (name and contact line) are printed on invoices and statements.', 'Backup downloads a copy of all the books. Do it monthly.'],
     note: 'After the books are live, new money should go through the normal pages, not through Setup.',
   },
   accountant: {
-    what: 'Your page for today: record sales, collect payments from customers, pay suppliers, note expenses and count the till at the end of the day.',
-    steps: ['The top boxes show the shop till at the start of the day and what it should hold now.', 'Enter each sale in the form. "Received now" fills itself in as amount minus discount.', 'Use the tabs: New sale, Collect payment (a customer paying what he owes from an earlier credit sale), Pay supplier and Expense.', 'If a customer pays only part of a sale, it becomes Credit and needs his name. To collect later, pick his name under Collect payment and choose which invoices the money settles.', 'Supplier payments and expenses come out of the shop till, so the till figure above drops at once.', 'Before you leave, count the cash, enter it under "End of day count" and close the day.'],
-    note: 'Everything is for today only. A wrong entry cannot be edited: tell an owner, who can cancel it. Payments from the bank or from an owner\'s cash are made by an owner.',
+    what: 'Your page for today: record sales, collect payments from customers, note expenses and count the till at the end of the day. Payments to suppliers are made by an owner.',
+    steps: ['The top boxes show the shop till at the start of the day and what it should hold now.', 'Enter each sale in the form. "Received now" fills itself in as amount minus discount.', 'Use the tabs: New sale, Collect payment (a customer paying what he owes from an earlier credit sale) and Expense.', 'If a customer pays only part of a sale, it becomes Credit and needs his name. To collect later, pick his name under Collect payment and choose which invoices the money settles.', 'Expenses come out of the shop till, so the till figure above drops at once.', 'Before you leave, count the cash, enter it under "End of day count" and close the day.'],
+    note: 'Everything is for today only. Nothing here can be edited or deleted, and payments to suppliers are made by an owner. If an entry is wrong, tell an owner, who can correct it.',
   },
 }
 
